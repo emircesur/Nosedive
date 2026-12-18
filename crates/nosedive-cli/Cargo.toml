@@ -1,0 +1,14 @@
+[package]
+name = "nosedive-cli"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "nosedive"
+path = "src/main.rs"
+
+[dependencies]
+nosedive-core.workspace = true
+clap.workspace = true
+serde_json.workspace = true
