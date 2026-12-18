@@ -1,4 +1,6 @@
-//! Local readiness checks. Never enumerate windows, access the microphone or contact a provider.
+//! Command parsing, instant shortcuts and local readiness checks.
+pub mod command;
+pub mod instant;
 use serde::Serialize;
 use std::{env, path::Path};
 
@@ -40,6 +42,11 @@ pub fn doctor() -> Readiness {
         system: env::consts::OS,
         arch: env::consts::ARCH,
         checks: vec![
+            Check {
+                component: "Offline demo",
+                available: true,
+                detail: "Run nosedive run to preview synthetic actions.",
+            },
             Check {
                 component: "Desktop session",
                 available: session,

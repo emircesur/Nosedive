@@ -1,0 +1,9 @@
+[package]
+name = "nosedive-capture"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+xcap = "0.10.1"
+image = { version = "0.25", default-features = false, features = ["jpeg"] }

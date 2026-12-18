@@ -1,0 +1,11 @@
+[package]
+name = "nosedive-brain"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+nosedive-core.workspace = true
+nosedive-safety.workspace = true
+serde.workspace = true
+serde_json.workspace = true

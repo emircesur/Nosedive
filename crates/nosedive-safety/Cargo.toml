@@ -1,0 +1,9 @@
+[package]
+name = "nosedive-safety"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+nosedive-core.workspace = true
+serde.workspace = true

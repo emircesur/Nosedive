@@ -1,4 +1,5 @@
 use clap::{Parser, Subcommand};
+mod offline;
 use nosedive_core::{NOTICE, doctor};
 use std::{error::Error, fs::OpenOptions, io::Write, path::PathBuf};
 
@@ -11,6 +12,14 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Action {
+    /// Preview commands offline without sending input.
+    Run(offline::Run),
+    /// List zero-based displays and scaling, without capturing pixels.
+    Displays,
+    /// Review a redacted JSONL trace without executing anything.
+    Replay { file: PathBuf },
+    /// Measure the five local fixture scenarios.
+    Bench(offline::Bench),
     /// Report local capabilities without capturing a frame or sending input.
     Doctor {
         /// Print machine-readable JSON.
@@ -26,6 +35,14 @@ fn main() -> Result<(), Box<dyn Error>> {
     let cli = Cli::parse();
     eprintln!("{NOTICE}\n");
     match cli.command {
+        Action::Run(options) => offline::run(options)?,
+        Action::Displays => {
+            for (i, (w, h, scale)) in nosedive_capture::displays()?.into_iter().enumerate() {
+                println!("[{i}] {w} × {h} · {scale}×");
+            }
+        }
+        Action::Replay { file } => offline::replay(file)?,
+        Action::Bench(options) => offline::bench(options)?,
         Action::Doctor { json, output } => {
             let status = doctor();
             let body = serde_json::to_string_pretty(&status)?;

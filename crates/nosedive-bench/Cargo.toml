@@ -1,0 +1,12 @@
+[package]
+name = "nosedive-bench"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+nosedive-core.workspace = true
+nosedive-safety.workspace = true
+nosedive-brain.workspace = true
+serde.workspace = true
+serde_json.workspace = true
