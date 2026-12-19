@@ -190,6 +190,7 @@ impl FromStr for Command {
                 };
                 Ok(Self::Type(t, payload(s)?))
             }
+            "press" if s.starts_with('#') => exact(Self::Aim(Gesture::Click, target(&mut s)?), s),
             "press" | "hold" | "release" => {
                 if s.len() > 48
                     || s.split('+').count() > 5

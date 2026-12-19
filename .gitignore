@@ -1,6 +1,9 @@
 /target/
+**/target/
+**/src-tauri/gen/
 **/node_modules/
 **/dist/
+__pycache__/
 *.log
 .env*
 !.env.example

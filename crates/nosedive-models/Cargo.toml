@@ -1,0 +1,12 @@
+[package]
+name = "nosedive-models"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+nosedive-core.workspace = true
+nosedive-safety.workspace = true
+ureq = { version = "3.6", default-features = false, features = ["json"] }

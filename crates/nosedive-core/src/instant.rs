@@ -38,7 +38,7 @@ impl InstantCommands {
             "previous tab" | "önceki sekme" => key("ctrl+shift+tab"),
             "zoom in" | "yakınlaştır" => shortcut("="),
             "zoom out" | "uzaklaştır" => shortcut("-"),
-            "find" | "bul" => shortcut("f"),
+            "find" | "open the find bar" | "bul" | "arama çubuğunu aç" => shortcut("f"),
             "close tab" | "sekmeyi kapat" => shortcut("w"),
             "reload" | "yenile" => shortcut("r"),
             _ if lower.starts_with("open ") || lower.ends_with(" aç") => {

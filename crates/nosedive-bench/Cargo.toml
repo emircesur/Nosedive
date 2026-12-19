@@ -10,3 +10,4 @@ nosedive-safety.workspace = true
 nosedive-brain.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+nosedive-models = { path = "../nosedive-models" }
