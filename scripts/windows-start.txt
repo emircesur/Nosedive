@@ -1,0 +1,24 @@
+Nosedive | Windows x64 preview
+
+Use at your own risk. By using this preview you agree to DISCLAIMER.md.
+Kullanım riski size aittir. Kullanarak DISCLAIMER.md koşullarını kabul edersiniz.
+
+Extract the full folder. Start nosedive-desktop.exe on Windows with WebView2.
+The interface opens in English or Turkish. No account is needed for local previews.
+See connections.md for model access, billing, microphone setup and Claude Code.
+Keep nosedive.exe next to the desktop app for MCP and command-line previews.
+This build is unsigned. Control can change real windows after explicit approval.
+Read windows-control.md before using it. Try Guide with a disposable document first.
+Double Escape cancels pending control. It cannot undo a click.
+
+Klasörün tamamını çıkarın. WebView2 yüklü Windows'ta nosedive-desktop.exe dosyasını açın.
+Yerel önizleme için üyelik gerekmez. Dili üst çubuktan değiştirebilirsiniz.
+MCP için nosedive.exe dosyasını aynı klasörde tutun.
+Bu sürüm imzasızdır. Kontrol menüsü onayınla gerçek işlemler yapabilir.
+Önce boş bir belgede Kontrol > Rehber seç. Hedefi seçerken imleci üç saniye içinde uygun alana getir.
+Arka plan modunda bir düğmeye basabilir veya metin alanının tamamını değiştirebilirsin.
+Doğrudan modunda gerçek fare hareket eder. Her adımı onaylamadan önce hedefi kontrol et.
+Bekleyen kontrolü iptal etmek için iki kez Esc tuşuna bas. Tamamlanmış işlemler geri alınmaz.
+Yerel model için Bağlantılar > Ollama seç. Sunucunun ve modelin ayrıca kurulu olması gerekir.
+
+https://github.com/emircesur/Nosedive
