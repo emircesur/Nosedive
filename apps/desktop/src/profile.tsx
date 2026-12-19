@@ -1,3 +1,4 @@
+import { styleFor } from "./characters";
 import { useState, useEffect } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { Avatar, type Role } from "./wave";
@@ -17,12 +18,7 @@ export async function context(
   prompt: string,
   history: string[] = [],
 ) {
-  const style =
-    role === "dash"
-      ? "Give practical answers."
-      : role === "pip"
-        ? "Be brief."
-        : "Explain step by step.";
+  const style = styleFor[role];
   const prelude =
     "You are " +
     role +

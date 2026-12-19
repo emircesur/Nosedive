@@ -15,7 +15,7 @@ fn valid(host: &str, role: &str, action: &str) -> bool {
         && host
             .bytes()
             .all(|c| c.is_ascii_alphanumeric() || b"_.-".contains(&c))
-        && matches!(role, "dash" | "pip" | "sage")
+        && matches!(role, "dash" | "pip" | "sage" | "poppy" | "echo")
         && matches!(action, "status" | "report")
 }
 

@@ -1,1 +1,1 @@
-{"identifier":"main-desktop","windows":["main"],"permissions":["core:window:allow-start-dragging","core:window:allow-close","core:window:allow-minimize","core:window:allow-set-size","core:window:allow-is-focused"]}
+{"identifier":"main-desktop","windows":["main"],"permissions":["core:window:allow-start-dragging","core:window:allow-close","core:window:allow-minimize","core:window:allow-set-size","core:window:allow-center","core:window:allow-is-focused"]}

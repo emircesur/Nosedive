@@ -80,12 +80,12 @@ public final class MainActivity extends Activity {
     }
     private final class Mobile {
         @JavascriptInterface public String profile(String role,String name,String save){
-            if(!role.matches("dash|pip|sage")||!name.matches("(heart|memory)\\.md"))return null;
+            if(!role.matches("dash|pip|sage|poppy|echo")||!name.matches("(heart|memory)\\.md"))return null;
             File folder=new File(getFilesDir(),"nose/"+role);
             File path=new File(folder,name);
             if(!folder.isDirectory()&&!folder.mkdirs())return null;
             try{
-                if(!path.exists()&&save==null)save=name.equals("memory.md")?"":("I am "+role+", a Nose assistant. "+("pip".equals(role)?"Be concise.":"sage".equals(role)?"Teach step by step.":"Be warm and practical."));
+                if(!path.exists()&&save==null)save=name.equals("memory.md")?"":("I am "+role+", a Nose assistant. "+("pip".equals(role)?"Be concise.":"sage".equals(role)?"Teach step by step.":"echo".equals(role)?"Make a prioritized plan.":"poppy".equals(role)?"Brainstorm imaginative ideas.":"Be warm and practical."));
                 if(save!=null){
                     byte[] bytes=save.getBytes(StandardCharsets.UTF_8);
                     if(bytes.length>4096)return null;
@@ -159,7 +159,7 @@ public final class MainActivity extends Activity {
         }
         if(best==null||speech.setVoice(best)!=TextToSpeech.SUCCESS){emit("unavailable",false);return;}
         String role=data.optString("role");
-        speech.setPitch("pip".equals(role)?1.15f:"sage".equals(role)?.92f:1f);
+        speech.setPitch("pip".equals(role)?1.15f:"sage".equals(role)?.92f:"poppy".equals(role)?1.09f:"echo".equals(role)?.96f:1f);
         speech.setSpeechRate("sage".equals(role)?.88f:1f);
         if(speech.speak(data.optString("text"),TextToSpeech.QUEUE_FLUSH,null,"nose")==TextToSpeech.ERROR)emit("unavailable",false);
     }

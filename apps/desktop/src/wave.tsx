@@ -1,3 +1,5 @@
+import { Avatar, roles, names, type Role, specialty } from "./characters";
+export { Avatar, roles, type Role } from "./characters";
 import { useEffect, useRef, type RefObject } from "react";
 import mark from "./mark.svg";
 import {
@@ -164,8 +166,6 @@ export function Dock({
     </nav>
   );
 }
-export const roles = ["dash", "pip", "sage"] as const;
-export type Role = (typeof roles)[number];
 export function Faces({
   tr,
   role,
@@ -177,28 +177,13 @@ export function Faces({
 }) {
   return (
     <div className="faces">
-      {roles.map((id, i) => (
+      {roles.map((id) => (
         <button key={id} aria-pressed={id === role} onClick={() => choose(id)}>
           <Avatar role={id} />
-          <strong>{["Dash", "Pip", "Sage"][i]}</strong>
-          <small>
-            {
-              (tr
-                ? ["Yardımcı", "Kısa yanıt", "Öğretmen"]
-                : ["Helpful", "Brief", "Teacher"])[i]
-            }
-          </small>
+          <strong>{names[id]}</strong>
+          <small>{specialty(id, tr)}</small>
         </button>
       ))}
     </div>
   );
-}
-export function Avatar({
-  role,
-  state = "idle",
-}: {
-  role: Role;
-  state?: string;
-}) {
-  return <span aria-hidden className={"mascot " + role + " " + state} />;
 }

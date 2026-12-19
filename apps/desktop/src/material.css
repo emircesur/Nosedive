@@ -32,7 +32,7 @@ header b {
   font-size: 18px;
   letter-spacing: -0.65px;
 }
-.dash {
+img.dash {
   width: 32px;
   height: 32px;
   filter: drop-shadow(0 2px 2px #004e431e);
@@ -543,24 +543,6 @@ main.mobile {
     height: 50px;
   }
 }
-.mascot {
-  --size: 78px;
-  display: inline-block;
-  width: var(--size);
-  height: var(--size);
-  background: url("./nose.png") 0 50% / 300% 100% no-repeat;
-  transform-origin: 50% 93%;
-  animation: breathe 4s ease-in-out infinite;
-  flex-shrink: 0;
-}
-.mascot.pip {
-  background-position: 50% center;
-  animation-delay: -1s;
-}
-.mascot.sage {
-  background-position: 100% center;
-  animation-delay: -2s;
-}
 .faces button {
   padding: 9px 3px;
   gap: 2px;
@@ -602,11 +584,6 @@ main.mobile {
 }
 .mascot.result {
   animation: hop 0.55s;
-}
-@keyframes breathe {
-  50% {
-    transform: translateY(-3px) rotate(2deg);
-  }
 }
 @keyframes hello {
   to {

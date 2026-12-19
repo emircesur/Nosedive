@@ -1,3 +1,4 @@
+import type { Entry } from "./studio";
 import { Avatar, type Role } from "./wave";
 import { useState, useRef, useEffect } from "react";
 import { Channel, invoke } from "@tauri-apps/api/core";
@@ -168,12 +169,14 @@ export function Live({
   say,
   draft,
   role,
+  log,
 }: {
   tr: boolean;
   model: string;
   say: (msg: string) => void;
   draft: string;
   role: Role;
+  log: (kind: Entry["kind"]) => void;
 }) {
   const s = tr ? tur : eng;
   const [mode, choose] = useState<Mode>(draft ? "task" : "guide");
@@ -234,6 +237,17 @@ export function Live({
   }
   function receive(next: Update) {
     if (!mounted.current) return;
+    if (
+      next.state === "observing" ||
+      next.state === "review" ||
+      next.state === "ended" ||
+      next.state === "error" ||
+      next.state === "submitted" ||
+      next.state === "marked" ||
+      next.state === "input" ||
+      next.state === "limit"
+    )
+      log(next.state);
     if (next.state === "planning" || next.state === "observing") {
       show(next);
       say(s[next.state]);

@@ -12,7 +12,7 @@ import uuid
 def run(request, home, grants):
     role, action = request["role"], request["action"]
     if (set(request) != {"role", "action"} or
-            role not in ("dash", "pip", "sage") or
+            role not in ("dash", "pip", "sage", "poppy", "echo") or
             action not in ("status", "report") or
             f"{role}.{action}" not in grants):
         raise ValueError("denied")

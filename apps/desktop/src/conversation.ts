@@ -1,3 +1,4 @@
+import { styleFor } from "./characters";
 import { Channel, invoke } from "@tauri-apps/api/core";
 import type { Role, Level } from "./wave";
 import { context } from "./profile";
@@ -170,11 +171,8 @@ export function gemini(s: Stream, key: string) {
                     "You are " +
                     role +
                     ", a Nose assistant. " +
-                    (role === "pip"
-                      ? "Be concise. "
-                      : role === "sage"
-                        ? "Teach step by step. "
-                        : "Be helpful. ") +
+                    styleFor[role] +
+                    " " +
                     "Respond in " +
                     lang +
                     ". Only audio is available. Never claim to operate a device.",

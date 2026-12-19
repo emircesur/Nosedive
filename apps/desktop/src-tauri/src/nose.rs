@@ -3,7 +3,9 @@ use std::{fs, path::Path};
 use tauri::Manager;
 type Result<T> = std::result::Result<T, &'static str>;
 fn file(base: &Path, role: &str, name: &str, save: Option<String>) -> Result<String> {
-    if !matches!(role, "dash" | "pip" | "sage") || !matches!(name, "heart.md" | "memory.md") {
+    if !matches!(role, "dash" | "pip" | "sage" | "poppy" | "echo")
+        || !matches!(name, "heart.md" | "memory.md")
+    {
         return Err("profile");
     }
     let folder = base.join("nose").join(role);
@@ -26,6 +28,8 @@ fn file(base: &Path, role: &str, name: &str, save: Option<String>) -> Result<Str
             match role {
                 "dash" => "I am Dash, a Nose assistant. Be warm, practical and direct.",
                 "pip" => "I am Pip, a Nose assistant. Answer in one or two short sentences.",
+                "poppy" => "I am Poppy, a Nose assistant. Suggest creative ideas and a first step.",
+                "echo" => "I am Echo, a Nose assistant. Suggest a prioritized plan.",
                 _ => "I am Sage, a Nose assistant. Teach one step at a time.",
             }
         };
@@ -64,5 +68,9 @@ fn editable_and_isolated() {
     file(&base, "dash", "memory.md", Some("Türkçe".into())).unwrap();
     assert_eq!(file(&base, "dash", "memory.md", None).unwrap(), "Türkçe");
     assert_eq!(file(&base, "pip", "memory.md", None).unwrap(), "");
+    for id in ["poppy", "echo"] {
+        assert_eq!(file(&base, id, "memory.md", None).unwrap(), "");
+        assert!(!file(&base, id, "heart.md", None).unwrap().is_empty());
+    }
     fs::remove_dir_all(base).unwrap();
 }

@@ -1,3 +1,5 @@
+import { LogicalSize } from "@tauri-apps/api/dpi";
+import { Studio, type Entry } from "./studio";
 import { context } from "./profile";
 import { Avatar } from "./wave";
 import { createRoot } from "react-dom/client";
@@ -11,7 +13,7 @@ import { doubleEscape, samples16, speechAllowed, tick } from "./logic.ts";
 import { en, tr } from "./i18n";
 import mark from "./mark.svg";
 import { Brand, Dock, Orb, measure } from "./wave";
-import { useSound, VoiceSettings, Nose, ReadChoice } from "./voice";
+import { useSound, VoiceSettings, ReadChoice } from "./voice";
 import { Devices, Mobile } from "./mobile";
 import {
   AudioLines,
@@ -26,6 +28,7 @@ import {
 } from "lucide-react";
 import "./style.css";
 import "./material.css";
+import "./studio.css";
 
 const icons = {
   settings: "M3 7h10m4 0h4M3 17h4m4 0h10M13 5h4v4h-4zM7 15h4v4H7z",
@@ -154,6 +157,12 @@ function App() {
     lang === "tr"
       ? "Ollama ve seçilen yerel modeli kontrol et."
       : "Check Ollama and the selected local model.";
+  const [journal, record] = useState<Entry[]>([]);
+  function log(kind: Entry["kind"]) {
+    const entry = { role: audio.role, kind, time: Date.now() };
+    record((entries) => [entry, ...entries].slice(0, 100));
+  }
+  const [noseDraft, compose] = useState("");
   const [threads, remember] = useState<Record<string, string[]>>({});
   const threadKey = JSON.stringify([
     audio.role,
@@ -185,6 +194,20 @@ function App() {
         .then(setAvailable)
         .catch(() => setAvailable(false));
   }, [native]);
+  const studio = accepted && tab === 1 && !settings && !live;
+  const fromStudio = useRef(false);
+  const wide = useRef(false);
+  useEffect(() => {
+    if (!native || studio === wide.current) return;
+    wide.current = studio;
+    const w = getCurrentWindow();
+    const width = studio ? Math.min(1100, screen.availWidth - 12) : 544;
+    const height = studio ? Math.min(730, screen.availHeight - 12) : 558;
+    void w
+      .setSize(new LogicalSize(width, height))
+      .then(() => w.center())
+      .catch(() => {});
+  }, [studio, native]);
   const moving =
     native &&
     !reduced &&
@@ -249,7 +272,8 @@ function App() {
     setViaKey(key);
     setText("");
     configure(false);
-    setTab(0);
+    setTab(fromStudio.current ? 1 : 0);
+    fromStudio.current = false;
     select("chat");
   }
   function summary(reply: Preview) {
@@ -265,24 +289,27 @@ function App() {
       .filter(Boolean)
       .join("  ·  ");
   }
-  async function send(raw: string) {
+  async function send(raw: string, inStudio = false) {
     const value = raw.trim();
     if (!value || !accepted) return;
+    const isChat = inStudio || mode === "chat";
+    const previewPlan = plan && !inStudio;
+    if (inStudio && ((!localModel && !active && !model) || pending)) return;
     audio.stop();
     const attempt = ++serial.current;
     setResponse("");
-    setText(value);
+    if (!inStudio) setText(value);
     setPhase("thinking");
     try {
       let output: string;
-      if (mode === "chat") {
+      if (isChat) {
         const progress = new Channel<string>();
         let finished = false;
         progress.onmessage = (chunk) => {
-          if (!finished && !plan && serial.current === attempt)
+          if (!finished && !previewPlan && serial.current === attempt)
             setResponse((previous) => previous + chunk);
         };
-        const prompt = plan
+        const prompt = previewPlan
           ? value
           : await context(audio.role, !!localModel, value, history);
         if (serial.current !== attempt) return;
@@ -292,7 +319,7 @@ function App() {
             model: localModel || active?.model || model,
             provider: active?.id,
             text: prompt,
-            plan,
+            plan: previewPlan,
             progress,
           },
         ).finally(() => {
@@ -312,13 +339,16 @@ function App() {
           }),
         );
       if (serial.current !== attempt) return;
-      if (mode === "chat" && !plan) {
+      if (isChat && !previewPlan) {
         remember((old) => ({
           ...old,
           [threadKey]: [...history.slice(-18), value, output],
         }));
-        setText("");
+        if (inStudio) compose("");
+        else setText("");
+        log("chat");
       }
+      if (!isChat) log("preview");
       setResponse(output);
       void audio.say(output);
       setPhase("result");
@@ -331,7 +361,7 @@ function App() {
       };
       if (serial.current === attempt) {
         setResponse(
-          mode === "chat"
+          isChat
             ? (reasons[String(error)] ??
                 (localModel ? localError : active ? s.apiFail : s.chatFail))
             : s.unknown,
@@ -348,7 +378,8 @@ function App() {
       const list = await invoke<Model[]>("sign_in", { newAccount });
       if (serial.current !== current) return;
       remember({});
-      setTab(0);
+      setTab(fromStudio.current ? 1 : 0);
+      fromStudio.current = false;
       setModels(list);
       pick(list[0].slug);
       setLocalModel("");
@@ -373,11 +404,19 @@ function App() {
       } else reset();
       return;
     }
-    if (pending || !accepted || settings || live || tab !== 0) return;
+    if (
+      pending ||
+      !accepted ||
+      settings ||
+      live ||
+      (tab !== 0 && !studio) ||
+      audio.call ||
+      document.querySelector("dialog[open]")
+    )
+      return;
     audio.stop();
     if (!voice || (audio.cfg.stt === "cloud" && !audio.connected)) {
-      showPanel(3);
-      configure(true);
+      go(3, 3);
       setResponse(
         t
           ? "Mikrofonu etkinleştir ve ses kaynağını seç."
@@ -432,8 +471,9 @@ function App() {
             },
           );
           if (serial.current === current) {
-            setText(transcript);
-            if (speechAllowed(mode, voice)) await send(transcript);
+            if (studio) compose(transcript);
+            else setText(transcript);
+            if (!studio && speechAllowed(mode, voice)) await send(transcript);
             else setPhase("idle");
           }
         } catch {
@@ -536,6 +576,7 @@ function App() {
 
   function go(i: number, p = 0) {
     reset();
+    fromStudio.current = studio && i === 3;
     setTab(i);
     configure(i === 3);
     setLive(false);
@@ -562,7 +603,7 @@ function App() {
   const showText = !!response || !!(mode === "chat" && loadFailed);
   const onMic = audio.talk ? audio.stop : isBusy ? reset : mic;
   return (
-    <main className={phase} data-reduce={reduced}>
+    <main className={phase} data-studio={studio} data-reduce={reduced}>
       <header data-tauri-drag-region>
         <Brand />
         <span className="fill" data-tauri-drag-region />
@@ -577,7 +618,7 @@ function App() {
         </button>
         {accepted &&
           control(back ? "back" : "settings", back ? s.back : s.settings, () =>
-            go(back ? 0 : 3),
+            go(settings && fromStudio.current ? 1 : back ? 0 : 3),
           )}
         {control("min", s.min, () => {
           go(0);
@@ -627,6 +668,7 @@ function App() {
           model={localStorage["route-" + audio.role] || "rules"}
           role={audio.role}
           draft={task}
+          log={log}
           say={(msg) => void audio.say(msg, "steps")}
         />
       ) : settings ? (
@@ -759,15 +801,30 @@ function App() {
       ) : tab === 2 ? (
         <Devices tr={t} role={audio.role} model={localModel} />
       ) : tab === 1 ? (
-        <Nose
+        <Studio
           audio={audio}
-          settings={() => go(3, 3)}
           reduced={reduced}
-          chat={enterChat}
-          ollama={() => go(3, 4)}
-          task={() => openControl(" ")}
-          localModel={localModel}
           voice={voice}
+          localModel={localModel}
+          profileEvents={journal}
+          history={history}
+          draft={noseDraft}
+          answer={response}
+          state={phase}
+          status={status}
+          pending={pending}
+          model={localModel || active?.model || model}
+          destination={destination}
+          clear={() => {
+            reset();
+            remember((prev) => ({ ...prev, [threadKey]: [] }));
+          }}
+          reset={reset}
+          setDraft={compose}
+          send={() => void send(noseDraft, true)}
+          mic={onMic}
+          go={go}
+          task={openControl}
         />
       ) : (
         <>

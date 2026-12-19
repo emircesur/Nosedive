@@ -8,7 +8,7 @@ An open-source desktop assistant built with Rust. English and Turkish commands o
 
 ## Nose
 
-Choose Dash, Pip or Sage. Each profile has editable `heart.md` and `memory.md` files, its own speech preferences, decision route and reusable Windows tasks. [Set up voice, Android, USB and the limited VPS worker](docs/nose.md).
+Choose Dash, Pip, Sage, Poppy or Echo. Each profile has editable `heart.md` and `memory.md` files, its own speech preferences, decision route and reusable Windows tasks. [Set up voice, Android, USB and the limited VPS worker](docs/nose.md).
 
 ## Desktop preview
 

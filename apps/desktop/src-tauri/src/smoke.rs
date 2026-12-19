@@ -60,8 +60,14 @@ window.addEventListener("DOMContentLoaded", async ()=>{
     await until(".composer");
     await click(".dock button:nth-child(2)");
     await until(".mascot.sage");
-    await click(".noseHeader .small:nth-last-child(1)");
+    await until(".mascot.echo");
+    await click(".people .faces button:nth-child(4)");
+    await until(".room .mascot.poppy");
+    await click(".people .faces button:nth-child(5)");
+    await until(".room .mascot.echo");
+    await click(".details .decisionLink");
     await until("select[aria-label=Decision]");
+    await click(".sheet .dismiss");
     await click(".dock button:nth-child(2)");
     await click(".dock button:nth-child(4)");
     await click(".tabs button:nth-child(4)");

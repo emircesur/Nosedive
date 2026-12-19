@@ -4,7 +4,7 @@ Read the [risk notice](../DISCLAIMER.md) before starting. Both applications open
 
 ## Choose a companion
 
-Dash gives practical answers. Pip keeps them short. Sage teaches one step at a time. Open **Nose → Profile & memory**. Edit one file at a time, save, and keep secrets out of both files.
+Dash gives practical answers. Pip keeps them short. Sage teaches one step at a time. Poppy suggests ideas. Echo prioritizes tasks. Open **Nose → Profile & memory**. On smaller screens open the details panel in the chat header. Activity shows the most recent events for your current character in this session. Edit one file at a time, save, and keep secrets out of both files.
 
 - `heart.md` sets the character's style.
 - `memory.md` contains the notes you choose to keep. The bot does not write this file.

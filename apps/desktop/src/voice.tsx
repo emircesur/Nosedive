@@ -1,9 +1,8 @@
-import { Editor, Decisions } from "./profile";
 import { Avatar } from "./wave";
 import { gemini, localLoop } from "./conversation";
 import { useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import { measure, Orb, Faces, type Level, type Role, roles } from "./wave";
+import { measure, Orb, type Level, type Role, roles } from "./wave";
 import { Volume2, AudioLines, Mic, Headphones } from "lucide-react";
 
 type Voice = { id: string; name: string; lang: string };
@@ -492,28 +491,23 @@ export function VoiceSettings({
     </div>
   );
 }
-export function Nose({
+export function CallPanel({
   reduced,
   ollama,
-  task,
   localModel,
   audio,
   settings,
-  chat,
   voice,
 }: {
   reduced: boolean;
   ollama: () => void;
-  task: () => void;
   localModel: string;
   audio: Sound;
   settings: () => void;
-  chat: () => void;
   voice: boolean;
 }) {
-  const { role, choose, tr, cfg, call, connected, start } = audio;
-  const [panel, open] = useState(""),
-    [google, setGoogle] = useState("");
+  const { role, tr, cfg, call, connected, start } = audio;
+  const [google, setGoogle] = useState("");
   const local = cfg.call === "local",
     gem = cfg.call === "gemini";
   const ready =
@@ -523,34 +517,9 @@ export function Nose({
       : gem
         ? !!google.trim()
         : connected);
-  if (panel === "edit")
-    return (
-      <section className="page">
-        <Editor role={role} tr={tr} close={() => open("")} />
-      </section>
-    );
-  if (panel === "decide")
-    return (
-      <section className="page">
-        <Decisions role={role} tr={tr} close={() => open("")} />
-      </section>
-    );
   return (
     <section className="page dotsPage">
-      <div className="noseHeader">
-        <h1>Nose</h1>
-        <span className="fill" />
-        {!call && (
-          <>
-            <button className="small" onClick={() => open("edit")}>
-              {tr ? "Karakter ve hafıza" : "Profile & memory"}
-            </button>
-            <button className="small" onClick={() => open("decide")}>
-              {tr ? "Karar modeli" : "Decision model"}
-            </button>
-          </>
-        )}
-      </div>
+      <h1>{tr ? "Canlı konuşma" : "Live conversation"}</h1>
       {call ? (
         <>
           <Avatar role={role} state={call === "open" ? "listening" : call} />
@@ -586,18 +555,7 @@ export function Nose({
         </>
       ) : (
         <>
-          <Faces tr={tr} role={role} choose={choose} />
-          <div className="row">
-            <button className="primary" onClick={chat}>
-              {tr ? "Yazış" : "Chat"}
-            </button>
-            <button className="small" onClick={task}>
-              {tr ? "Görev" : "Task"}
-            </button>
-            <button className="small" onClick={settings}>
-              {tr ? "Ses ayarları" : "Voice settings"}
-            </button>
-          </div>
+          <Avatar role={role} />
           <label className="setting">
             {tr ? "Canlı konuşma" : "Live conversation"}
             <select

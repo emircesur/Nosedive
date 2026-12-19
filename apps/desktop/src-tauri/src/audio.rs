@@ -206,6 +206,8 @@ fn offer(secret: &str, sdp: &str, mode: &str, lang: &str, role: &str) -> Result<
         return Err("sdp");
     }
     let persona = match role {
+        "poppy" => "Offer creative alternatives and a simple first step.",
+        "echo" => "Organize the request into a prioritized plan.",
         "sage" => "Explain one step at a time and pause for questions.",
         "pip" => "Give concise answers, one or two sentences.",
         "dash" => "Be a helpful voice companion.",

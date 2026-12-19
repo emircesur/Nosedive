@@ -13,9 +13,11 @@ class Worker(unittest.TestCase):
             grants = ["pip.status", "dash.report"]
             self.assertTrue(run(dict(role="pip", action="status"), home, grants)["ok"])
             self.assertFalse((home / ".nosedive").exists())
-            for role, action in [("pip", "report"), ("sage", "status"), ("dash", "exec")]:
+            for role, action in [("pip", "report"), ("sage", "status"), ("dash", "exec"), ("poppy", "status"), ("echo", "status")]:
                 with self.assertRaises(ValueError):
                     run(dict(role=role, action=action), home, grants)
+            for role in ("poppy", "echo"):
+                self.assertTrue(run(dict(role=role, action="status"), home, [role + ".status"])["ok"])
             run(dict(role="dash", action="report"), home, grants)
             self.assertEqual(len(list(home.rglob("*.json"))), 1)
 
