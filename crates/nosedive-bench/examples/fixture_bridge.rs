@@ -13,7 +13,7 @@ fn step(session: &mut Session<'_>, cmd: Command) -> Result<Value, &'static str> 
     }
     let mut result = match cmd {
         Command::Scroll(x, y) => json!({"line":format!("scroll 400 320 {x} {y}")}),
-        Command::Type(Some(Target::Element(1)), s) => json!({"line":format!("type #1 \"{s}\"")}),
+        Command::Type(Some(Target::Element(n)), s) => json!({"line":format!("type #{n} \"{s}\"")}),
         Command::Aim(Gesture::Click, Target::Element(n)) => json!({"line":format!("press #{n}")}),
         Command::Aim(Gesture::Click, Target::Pixel(x, y)) => {
             json!({"line":format!("click {x} {y}")})
@@ -63,6 +63,15 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             let clean = text.trim_end_matches('.');
             if let Ok(cmd) = session.parse(clean) {
                 out.push(step(&mut session, cmd)?)
+            } else if let Some(elements) = req.get("elements") {
+                let snapshot = serde_json::from_value::<Vec<nosedive_brain::targets::Element>>(
+                    elements.clone(),
+                )?;
+                if let Some(commands) = nosedive_brain::targets::resolve(clean, &snapshot) {
+                    for cmd in commands {
+                        out.push(step(&mut session, cmd)?)
+                    }
+                }
             }
         } else if let Some(chunk) = req["delta"].as_str() {
             stream.feed(chunk.as_bytes(), |cmd| {

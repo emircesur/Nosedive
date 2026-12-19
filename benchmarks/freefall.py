@@ -11,6 +11,8 @@ parser.add_argument("checkout", type=Path)
 parser.add_argument("bridge", type=Path)
 parser.add_argument("out", type=Path)
 parser.add_argument("--runs", type=int, default=20)
+parser.add_argument("--scenario",action="append",default=[])
+parser.add_argument("--no-resolution",action="store_true")
 args = parser.parse_args()
 sys.path[:0] = [str(args.checkout / folder) for folder in ("src", "scripts")]
 from websockets.asyncio.server import serve
@@ -106,7 +108,10 @@ async def compare():
                 if meta["changed_rect"] and meta["seq"] == frame[0]:
                     changed -= 1
 
-        steps = await rust(start=transcript)
+        # Send accessibility metadata only, never input field values.
+        snapshot = [{k: v for k, v in el.items() if k in ("role", "n", "placeholder", "title", "secure")}
+                    for el in elements]
+        steps = await rust(start=transcript, elements=[] if args.no_resolution else snapshot)
         if steps:
             for step in steps:
                 await dispatch(step)
@@ -127,6 +132,8 @@ async def compare():
             async with serve(endpoint, "127.0.0.1", 0, max_size=8<<20, origins=[None]) as server:
                 port = server.sockets[0].getsockname()[1]
                 for name, scenario in bench.SCENARIOS.items():
+                    if args.scenario and name not in args.scenario:
+                        continue
                     signal = bench.load_pcm(name)
                     end = bench.last_voiced_s(signal)
                     for i in range(1, args.runs+1):
