@@ -1,0 +1,233 @@
+//! A disposable non-activating Win32 window. Only test-owned controls may be touched.
+//! The real mouse and keyboard are never moved or injected by this test.
+use super::*;
+use std::{
+    ptr::{null, null_mut},
+    sync::{
+        atomic::{AtomicUsize, Ordering},
+        mpsc,
+    },
+};
+use windows_sys::{
+    Win32::Foundation::{LPARAM, LRESULT, WPARAM},
+    core::w,
+};
+
+static CLICKS: AtomicUsize = AtomicUsize::new(0);
+unsafe extern "system" fn proc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LRESULT {
+    if msg == WM_COMMAND && w == 103 {
+        CLICKS.fetch_add(1, Ordering::SeqCst);
+    }
+    // SAFETY: the default procedure receives the original Win32 event parameters.
+    unsafe { DefWindowProcW(hwnd, msg, w, l) }
+}
+
+struct Fixture {
+    owner: HWND,
+    edit: HWND,
+    button: HWND,
+    password: HWND,
+    exit: mpsc::Sender<()>,
+    handle: Option<thread::JoinHandle<()>>,
+}
+impl Drop for Fixture {
+    fn drop(&mut self) {
+        let _ = self.exit.send(());
+        if let Some(t) = self.handle.take() {
+            let _ = t.join();
+        }
+    }
+}
+fn fixture() -> Fixture {
+    let (tx, rx) = mpsc::channel();
+    let (exit, done) = mpsc::channel();
+    // SAFETY: the thread owns the window and controls. Handles are only shared until join.
+    let handle = thread::spawn(move || unsafe {
+        let name = w!("NosediveLocalVerification");
+        let class = WNDCLASSW {
+            lpfnWndProc: Some(proc),
+            lpszClassName: name,
+            ..Default::default()
+        };
+        assert_ne!(RegisterClassW(&class), 0);
+        let root = CreateWindowExW(
+            WS_EX_TOPMOST | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW,
+            name,
+            w!("Nosedive test"),
+            WS_POPUP | WS_BORDER,
+            48,
+            48,
+            278,
+            131,
+            null_mut(),
+            null_mut(),
+            null_mut(),
+            null(),
+        );
+        assert!(!root.is_null());
+        let make = |class, title, top, id: usize, style| {
+            CreateWindowExW(
+                0,
+                class,
+                title,
+                WS_CHILD | WS_VISIBLE | WS_BORDER | style,
+                8,
+                top,
+                254,
+                30,
+                root,
+                id as _,
+                null_mut(),
+                null(),
+            )
+        };
+        let edit = make(w!("EDIT"), w!("empty"), 8, 101, 0);
+        let password = make(w!("EDIT"), w!(""), 48, 102, ES_PASSWORD as u32);
+        let button = make(w!("BUTTON"), w!("Nosedive test button"), 88, 103, 0);
+        assert!(!edit.is_null() && !password.is_null() && !button.is_null());
+        ShowWindow(root, SW_SHOWNOACTIVATE);
+        tx.send([root, edit, button, password].map(|h| h as usize))
+            .unwrap();
+        let mut msg = MSG::default();
+        let start = Instant::now();
+        while done.try_recv() == Err(mpsc::TryRecvError::Empty)
+            && start.elapsed() < Duration::from_secs(20)
+        {
+            while PeekMessageW(&mut msg, null_mut(), 0, 0, PM_REMOVE) != 0 {
+                TranslateMessage(&msg);
+                DispatchMessageW(&msg);
+            }
+            thread::sleep(Duration::from_millis(2));
+        }
+        DestroyWindow(root);
+        UnregisterClassW(name, null_mut());
+    });
+    let [owner, edit, button, password] = rx
+        .recv_timeout(Duration::from_secs(4))
+        .unwrap()
+        .map(|h| h as HWND);
+    Fixture {
+        owner,
+        edit,
+        button,
+        password,
+        exit,
+        handle: Some(handle),
+    }
+}
+fn center(hwnd: HWND) -> POINT {
+    let mut r = windows_sys::Win32::Foundation::RECT::default();
+    // SAFETY: handle belongs to the test window, buffer is valid.
+    assert_ne!(unsafe { GetWindowRect(hwnd, &mut r) }, 0);
+    POINT {
+        x: (r.left + r.right) / 2,
+        y: (r.top + r.bottom) / 2,
+    }
+}
+
+fn allow() -> Request {
+    let start = Instant::now();
+    loop {
+        let last = input_stamp().unwrap();
+        thread::sleep(Duration::from_millis(100));
+        if !interaction_held() && input_stamp().unwrap() == last {
+            break;
+        }
+        if start.elapsed() > Duration::from_secs(2) {
+            panic!(
+                "Native test needs an idle pointer. Button/modifier held = {}",
+                interaction_held()
+            )
+        }
+    }
+    let request = Request::default();
+    let now = Instant::now();
+    let key = request.offer(now).unwrap();
+    request.approve(&key, now, input_stamp().unwrap()).unwrap();
+    request
+}
+
+fn edit_value(ui: &Fixture) -> String {
+    let mut text = [0u16; 64];
+    // SAFETY: only read the known test field, never the password.
+    let len = unsafe { GetWindowTextW(ui.edit, text.as_mut_ptr(), 64) };
+    String::from_utf16_lossy(&text[..len as usize])
+}
+
+// On a shared desktop, unrelated input can interrupt a trial. Verify cancellation
+// and an unchanged fixture before issuing a fresh test approval. Never retry
+// anything that reached the provider. Production contains no retry path.
+fn trial(
+    ui: &Fixture,
+    client: &IUIAutomation2,
+    target: &Selection,
+    op: &Operation,
+) -> Result<Request> {
+    assert_eq!(target.identity.window, ui.owner);
+    assert!(!op.drive());
+    let baseline = edit_value(ui);
+    for _ in 0..4 {
+        let ticket = allow();
+        match apply(client, target, op, &ticket) {
+            Ok(()) => return Ok(ticket),
+            Err("takeover") => {
+                eprintln!("Input interrupted the fixture. Checking that no operation ran.");
+                assert!(ticket.pending().is_err());
+                assert_eq!(edit_value(ui), baseline);
+                assert_eq!(CLICKS.load(Ordering::SeqCst), 0);
+            }
+            Err(error) => return Err(error),
+        }
+    }
+    Err("active desktop")
+}
+
+#[test]
+#[ignore = "Opens a disposable Win32 test window. No global input."]
+fn isolated_controls() {
+    let apartment = Apartment::open().unwrap();
+    let client = apartment.client().unwrap();
+    let ui = fixture();
+    let at = center(ui.edit);
+    assert_eq!(root(at).unwrap(), ui.owner);
+    let op = Operation::Replace("Türkçe alan".into());
+    assert!(matches!(
+        select(&client, center(ui.password), &op),
+        Err("protected")
+    ));
+    let selected = select(&client, at, &op).unwrap();
+    assert_eq!(selected.identity.window, ui.owner);
+    let cancelled = allow();
+    cancelled.cancel();
+    assert_eq!(apply(&client, &selected, &op, &cancelled), Err("cancelled"));
+    let confirm = trial(&ui, &client, &selected, &op).unwrap();
+    assert!(apply(&client, &selected, &op, &confirm).is_err());
+    assert_eq!(edit_value(&ui), "Türkçe alan");
+    let btn = center(ui.button);
+    let selected = select(&client, btn, &Operation::Invoke).unwrap();
+    assert_eq!(selected.identity.window, ui.owner);
+    crate::indicator::mark(btn);
+    thread::sleep(Duration::from_millis(60));
+    let outcome = trial(&ui, &client, &selected, &Operation::Invoke);
+    crate::indicator::set(false);
+    outcome.unwrap();
+    for _ in 0..50 {
+        if CLICKS.load(Ordering::SeqCst) == 1 {
+            break;
+        }
+        thread::sleep(Duration::from_millis(10))
+    }
+    assert_eq!(CLICKS.load(Ordering::SeqCst), 1);
+    // SAFETY: change only the fixture control, simulating a stale approval.
+    assert_ne!(
+        unsafe { SetWindowTextW(ui.button, w!("Changed target")) },
+        0
+    );
+    assert_eq!(
+        apply(&client, &selected, &Operation::Invoke, &allow()),
+        Err("changed")
+    );
+    assert_eq!(CLICKS.load(Ordering::SeqCst), 1);
+    assert_eq!(mouse_batch(btn, &Operation::Click).unwrap().len(), 3);
+    assert_eq!(mouse_batch(btn, &Operation::Wheel(-3)).unwrap().len(), 2);
+}

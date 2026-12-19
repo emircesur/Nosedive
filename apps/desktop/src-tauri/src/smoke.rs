@@ -42,6 +42,22 @@ window.addEventListener("DOMContentLoaded", async ()=>{
     if(secret.value||!get(".keySettings p").innerText.includes("Avrupa")) throw Error("plan change");
     await click(".tabs button:nth-child(3)");
     if(!get(".prefs input:checked"))throw Error("compact MCP");
+    await click(".tabs button:nth-child(5)");
+    if(!get(".prefs").innerText.includes("127.0.0.1:11434"))throw Error("local route");
+    if(get(".tabs").scrollWidth>get(".tabs").clientWidth+1) throw Error("settings overflow");
+    await click("header .icon");
+    await click(".liveButton");
+    if(!get(".live nav button[aria-pressed=true]"))throw Error("control modes");
+    await click(".live nav button:nth-child(3)");
+    if(!get(".live .primary:disabled"))throw Error("Drive lacks opt-in");
+    if(get(".live").scrollWidth>get(".live").clientWidth+1)throw Error("control overflow");
+    await click(".live input[type=checkbox]");
+    if(!get(".live .primary:enabled"))throw Error("Drive opt-in did not unlock selection");
+    await click(".live nav button:nth-child(2)");
+    await click(".live nav button:nth-child(3)");
+    if(!get(".live .primary:disabled"))throw Error("Drive opt-in leaked between modes");
+    await click("header .icon");
+    await until(".composer");
   }catch(e){stage=e.message}
   await window.__TAURI_INTERNALS__.invoke("report",{stage});
 });
@@ -55,7 +71,11 @@ fn hidden_webview() {
     let app = tauri::Builder::default()
         .any_thread()
         .manage(Mutex::new(InstantCommands::default()))
-        .invoke_handler(tauri::generate_handler![preview, report])
+        .invoke_handler(tauri::generate_handler![
+            preview,
+            report,
+            control::supports_live
+        ])
         .setup(|app| {
             let data =
                 std::env::temp_dir().join(format!("nosedive-smoke-{}", uuid::Uuid::new_v4()));

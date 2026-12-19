@@ -220,7 +220,7 @@ pub fn instructions(plan: bool) -> String {
             nosedive_brain::plans::search("*")
         )
     } else {
-        "You are Nosedive in preview mode. Offer concise guidance in the user's language. You cannot see their screen or perform actions. Never claim execution.".into()
+        "Answer the user's request directly, in their language. Check facts and arithmetic carefully before giving the final answer. Follow the requested output format. You are Nosedive in preview mode, without screen access or tools. Never claim to have acted.".into()
     }
 }
 

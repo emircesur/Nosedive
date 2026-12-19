@@ -2,6 +2,8 @@ import { createRoot } from "react-dom/client";
 import { useEffect, useRef, useState } from "react";
 import { Channel, invoke, isTauri } from "@tauri-apps/api/core";
 import { ApiSettings, label, type Api } from "./connections";
+import { Live } from "./live";
+import { Local } from "./local";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { doubleEscape, samples16, speechAllowed, tick } from "./logic.ts";
 import { en, tr } from "./i18n";
@@ -98,6 +100,8 @@ function App() {
   const [accepted, accept] = useState(localStorage.notice === "1");
   const [check, setCheck] = useState(false);
   const [settings, configure] = useState(false);
+  const [live, setLive] = useState(false);
+  const [available, setAvailable] = useState(false);
   const [voice, enable] = useState(false);
   const [reduced, reduce] = useState(
     matchMedia("(prefers-reduced-motion: reduce)").matches,
@@ -112,10 +116,22 @@ function App() {
   const [panel, showPanel] = useState(0);
   const [api, setApi] = useState<Api | null>(null);
   const [viaKey, setViaKey] = useState(false);
+  const [localModel, setLocalModel] = useState("");
+  const [loadingModel, setLoadingModel] = useState(false);
+  const [loadFailed, setLoadFailed] = useState(false);
+  const loadingSerial = useRef(0);
   const [plan, setPlan] = useState(false);
   const [compact, setCompact] = useState(true);
   const active = viaKey ? api : null;
-  const destination = active ? label(active) : "ChatGPT";
+  const destination = localModel
+    ? "Ollama"
+    : active
+      ? label(active)
+      : "ChatGPT";
+  const localError =
+    lang === "tr"
+      ? "Ollama ve seçilen yerel modeli kontrol et."
+      : "Check Ollama and the selected local model.";
   const rec = useRef<MediaRecorder | null>(null);
   const previous = useRef(-1),
     serial = useRef(0),
@@ -130,6 +146,12 @@ function App() {
     "login",
   ].includes(phase);
   const native = isTauri();
+  useEffect(() => {
+    if (native)
+      void invoke<boolean>("supports_live")
+        .then(setAvailable)
+        .catch(() => setAvailable(false));
+  }, [native]);
   const moving =
     native &&
     !reduced &&
@@ -176,7 +198,20 @@ function App() {
     setMode(next);
     input.current?.focus();
   }
-  function activate(key: boolean) {
+  function activate(key: boolean, local = "") {
+    const request = ++loadingSerial.current;
+    setLoadFailed(false);
+    setLoadingModel(!!local);
+    if (local) {
+      void invoke("ollama_prepare", { model: local })
+        .catch(() => {
+          if (request === loadingSerial.current) setLoadFailed(true);
+        })
+        .finally(() => {
+          if (request === loadingSerial.current) setLoadingModel(false);
+        });
+    }
+    setLocalModel(local);
     setViaKey(key);
     setText("");
     configure(false);
@@ -212,9 +247,9 @@ function App() {
             setResponse((previous) => previous + chunk);
         };
         const reply = await invoke<{ answer?: string; steps?: Preview[] }>(
-          active ? "api_ask" : "ask",
+          localModel ? "ollama_ask" : active ? "api_ask" : "ask",
           {
-            model: active?.model ?? model,
+            model: localModel || active?.model || model,
             provider: active?.id,
             text: value,
             plan,
@@ -249,7 +284,8 @@ function App() {
       if (serial.current === attempt) {
         setResponse(
           mode === "chat"
-            ? (reasons[String(error)] ?? (active ? s.apiFail : s.chatFail))
+            ? (reasons[String(error)] ??
+                (localModel ? localError : active ? s.apiFail : s.chatFail))
             : s.unknown,
         );
         setPhase("error");
@@ -265,6 +301,7 @@ function App() {
       if (serial.current !== current) return;
       setModels(list);
       pick(list[0].slug);
+      setLocalModel("");
       setViaKey(false);
       setMode("chat");
       setText("");
@@ -286,7 +323,7 @@ function App() {
       } else reset();
       return;
     }
-    if (pending || !accepted || settings) return;
+    if (pending || !accepted || settings || live) return;
     if (!speechAllowed(mode, voice)) {
       showPanel(3);
       configure(true);
@@ -360,6 +397,7 @@ function App() {
         if (doubleEscape(previous.current, performance.now())) {
           reset();
           configure(false);
+          setLive(false);
           previous.current = -1;
         } else previous.current = performance.now();
       }
@@ -399,7 +437,12 @@ function App() {
     }
   };
   const status = {
-    idle: s.ready,
+    idle:
+      mode === "chat" && localModel && loadingModel
+        ? lang === "tr"
+          ? "Yerel model yükleniyor"
+          : "Loading local model"
+        : s.ready,
     opening: s.opening,
     listening: s.listen,
     transcribing: s.transcribe,
@@ -425,14 +468,16 @@ function App() {
         </button>
         {accepted &&
           control(
-            settings ? "back" : "settings",
-            settings ? s.back : s.settings,
+            settings || live ? "back" : "settings",
+            settings || live ? s.back : s.settings,
             () => {
               reset();
-              configure(!settings);
+              if (live) setLive(false);
+              else configure(!settings);
             },
           )}
         {control("min", s.min, () => {
+          if (live) setLive(false);
           if (native) void getCurrentWindow().minimize();
         })}
         {control("close", s.exit, () => {
@@ -466,23 +511,27 @@ function App() {
             <Icon name="arrow" />
           </button>
         </section>
+      ) : live ? (
+        <Live tr={lang === "tr"} />
       ) : settings ? (
         <section className="prefs">
           <div className="tabs">
-            {["ChatGPT", "API", "Claude Code", s.audio].map((name, i) => (
-              <button
-                key={name}
-                disabled={phase === "login"}
-                aria-pressed={i === panel}
-                onClick={() => {
-                  showPanel(i);
-                  setCopy("");
-                  setResponse("");
-                }}
-              >
-                {name}
-              </button>
-            ))}
+            {["ChatGPT", "API", "Claude Code", s.audio, "Ollama"].map(
+              (name, i) => (
+                <button
+                  key={name}
+                  disabled={phase === "login"}
+                  aria-pressed={i === panel}
+                  onClick={() => {
+                    showPanel(i);
+                    setCopy("");
+                    setResponse("");
+                  }}
+                >
+                  {name}
+                </button>
+              ),
+            )}
           </div>
           {response && <aside role="alert">{response}</aside>}
           {panel === 0 ? (
@@ -570,6 +619,8 @@ function App() {
               </div>
               <code>{copy}</code>
             </div>
+          ) : panel === 4 ? (
+            <Local tr={lang === "tr"} onUse={(name) => activate(false, name)} />
           ) : (
             <>
               <div>
@@ -602,7 +653,7 @@ function App() {
                 key={m}
                 aria-pressed={mode === m}
                 onClick={() => {
-                  if (m === "chat" && !model && !active) {
+                  if (m === "chat" && !model && !active && !localModel) {
                     reset();
                     showPanel(0);
                     configure(true);
@@ -612,6 +663,18 @@ function App() {
                 {m === "chat" ? s.ai : s[m]}
               </button>
             ))}
+            {available && mode !== "chat" && (
+              <button
+                className="liveButton"
+                disabled={pending}
+                onClick={() => {
+                  reset();
+                  setLive(true);
+                }}
+              >
+                {lang === "tr" ? "Kontrol" : "Control"}
+              </button>
+            )}
             <span className="fill" />
             <span className="route">
               <i />
@@ -668,12 +731,19 @@ function App() {
             </strong>
             <p>
               {response ||
+                (mode === "chat" && localModel && loadFailed && !pending
+                  ? localError
+                  : "") ||
                 (pending
                   ? s.processing
                   : mode === "chat"
                     ? plan
                       ? s.planHint
-                      : s.cloudHint
+                      : localModel
+                        ? lang === "tr"
+                          ? "Metin bu bilgisayardaki Ollama sunucusuna gider."
+                          : "Text goes to Ollama on this computer."
+                        : s.cloudHint
                     : mode === "guide"
                       ? s.guideHelp
                       : s.idle)}
@@ -697,7 +767,8 @@ function App() {
           <footer>
             <span>
               {mode === "chat"
-                ? active?.model ||
+                ? localModel ||
+                  active?.model ||
                   models.find((m) => m.slug === model)?.name ||
                   model
                 : s.noAction}

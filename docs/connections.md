@@ -18,6 +18,14 @@ API model names are editable. Availability depends on the account. A Token Plan 
 
 The optional **Preview plan** switch adds a synthetic scene and command syntax to the text request. The model proposes up to eight commands. The local parser and review gate return a redacted list of verbs and decisions. This path shares the compact MCP plan evaluator and does not connect to an external MCP server. Free-form replies stay plain text. Stop discards pending results. A request already sent may complete and be billed.
 
+## Local Ollama
+
+Configure a trusted Ollama server on 127.0.0.1:11434 with a local model already installed. For offline use, set [OLLAMA_NO_CLOUD=1](https://docs.ollama.com/faq) on the server before starting it. Open **Connections → Ollama → Find installed models**, choose one and click **Use model**. Nosedive checks the installed list and model details before sending text. It excludes known remote models, requests streaming replies and validates optional preview plans locally. No auto-download, API key or cloud fallback is used. Only run local services you trust. A third-party process could impersonate the local service.
+
+Selecting **Use model** starts an empty local chat request to [preload the model](https://docs.ollama.com/faq) while you type. This uses memory and may use the GPU. Server settings determine how long the model stays loaded. Listing models alone does not preload them.
+
+For the optional integration test, provide an isolated local server on port 17856 with `qwen3-vl:2b-instruct` and cloud disabled. Run `cargo test --release --locked --manifest-path apps/desktop/src-tauri/Cargo.toml ollama::tests::local_roundtrip -- --ignored --nocapture`. The test checks preloading, a streamed arithmetic response and a one-command plan with no execution.
+
 ## Claude Code with a subscription
 
 [Anthropic's credential policy](https://code.claude.com/docs/en/legal-and-compliance) reserves subscription login for its own clients. Use **Connections → Claude Code** to copy the two commands. Run each in your terminal. [Sign-in](https://code.claude.com/docs/en/cli-reference) takes place in the official Claude Code client. Nosedive never reads its tokens. Install the CLI on PATH or keep the two Nosedive executables in one folder so the copy button can supply the absolute path. Use PowerShell on Windows.

@@ -1,0 +1,106 @@
+.live {
+  margin: 0 22px 15px;
+  display: flex;
+  min-height: 0;
+  overflow: auto;
+  flex: 1;
+  flex-direction: column;
+  gap: 10px;
+  scrollbar-width: thin;
+}
+.live nav,
+.liveStatus,
+.live nav button {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.live nav {
+  border-bottom: 1px solid #ffffff18;
+  padding-bottom: 10px;
+}
+.live nav button {
+  background: none;
+  border-color: transparent;
+}
+.live nav [aria-pressed="true"] {
+  background: #98efd719;
+  color: #a1eddd;
+  font-weight: 600;
+}
+.live select {
+  min-width: 168px;
+  height: 36px;
+}
+.live option {
+  background: #17272c;
+}
+.live .primary {
+  min-height: 36px;
+  font-size: 13px;
+  border-radius: 11px;
+}
+.live p,
+.live label {
+  font-size: 12.5px;
+}
+.live p {
+  overflow-wrap: anywhere;
+}
+.liveFoot {
+  font-size: 11.5px;
+  color: #a2b2bc;
+  text-align: center;
+}
+.liveStatus {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 8px;
+  flex: 1;
+  min-height: min-content;
+}
+.liveStatus strong {
+  color: #a2efda;
+}
+.liveStatus b {
+  color: #ffbd87;
+  font-weight: 600;
+}
+.liveStatus .target {
+  color: white;
+}
+.liveStatus .replacement {
+  max-height: 68px;
+  overflow: auto;
+  white-space: pre-wrap;
+  background: #0003;
+  padding: 5px 10px;
+  border-radius: 8px;
+}
+.liveStatus .row:last-child,
+.liveStatus > button {
+  margin-top: auto;
+}
+.liveStatus .row:last-child button {
+  flex: 1;
+  height: 36px;
+}
+.liveStatus .row:last-child .primary {
+  background: #ffbd87;
+  color: #392714;
+}
+.liveStatus .row:last-child .primary:hover {
+  background: #ffd0a8;
+}
+.modes .liveButton {
+  color: #f4c69b;
+  display: inline-flex;
+  gap: 4px;
+}
+.modes .liveButton:before {
+  content: "";
+  width: 5px;
+  height: 5px;
+  border: 1px solid currentColor;
+  border-radius: 50%;
+}

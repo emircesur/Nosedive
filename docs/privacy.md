@@ -10,6 +10,8 @@
 | Standard or compact MCP | Synthetic elements and redacted decisions via stdio | No Nosedive listener. The host may share tool output with its provider |
 | Desktop voice | In-memory WAV on release | Local whisper-server on port 8178 only |
 | Windows companion | Cursor position while pending | None |
+| Windows Control | Selected position, executable basename, UI Automation metadata and any replacement in memory. Escape and modifier state plus last-input time for cancellation | Local OS and chosen target app only. That app may send data itself |
+| Local text model | Submitted prompt and optional synthetic command examples | Ollama on 127.0.0.1:11434, with redirects and proxy use disabled |
 | ChatGPT sign-in | Random app host ID, registered client ID and account subject hash on disk, access token in memory | Browser authorization, loopback callback, token exchange, public keys and model list |
 | Model prompt | Submitted text, system instructions, model ID and optional synthetic plan examples | Selected service only, using its session token or API key |
 | Optional vision benchmark | Synthetic images and goals | Local Ollama server on the explicitly supplied port |

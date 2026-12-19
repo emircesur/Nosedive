@@ -47,6 +47,17 @@ Use Electron 45.7.0 from `npm ci` in the pinned checkout, Node 24.23 and Ollama 
 node /path/to/opendive/node_modules/electron/cli.js benchmarks/open.cjs /path/to/opendive target/release/examples/fixture_bridge 17853 nosedive 10
 ```
 
+## Local model startup · single Windows samples
+
+The [desktop Ollama test](apps/desktop/src-tauri/src/ollama.rs) uses an isolated server on port 17856, cloud disabled and the same local 2B Instruct model. Each timed run checks a streamed response to an arithmetic prompt and then previews a single point command. The first development probe answered 16 + 26 with 32. A revised general instruction to check arithmetic returned 42 on the same prompt. The initial failed correctness check is excluded from the timings below. Small models can still make mistakes.
+
+| Run | Explicit preload | Completed streamed answer | Subsequent plan |
+|---|---:|---:|---:|
+| Load on first request | — | 9166.1973 ms | 91.1053 ms |
+| Preload on model selection | 3005.2541 ms | 280.2892 ms | 88.2218 ms |
+
+These are individual test observations on a shared machine, including other build activity. They are neither percentiles nor a controlled speedup estimate. The preload is an empty model request. Its cost can overlap typing time, and sending immediately can still wait for loading. The answer clock runs through receipt of the final message. No live microphone, subscription or real pointer input was used. [Reproduction steps](docs/connections.md#local-ollama).
+
 ## MCP catalog size
 
 Using the independent Python MCP SDK 1.30.0, `python benchmarks/mcp_profiles.py target/release/nosedive.exe` checks both profiles and serializes the tools array with nulls removed, no whitespace and UTF-8 encoding. The standard five-tool catalog was 1373 bytes and the compact two-tool catalog was 553 bytes, a 59.7% reduction. This excludes discovery calls, responses, system instructions and model-specific tokenization. A smaller catalog may require another round trip.

@@ -18,8 +18,39 @@ pub fn set(active: bool) {
     if active {
         let _ = std::thread::Builder::new()
             .name("dash".into())
-            .spawn(move || show(ticket));
+            .spawn(move || show(ticket, None));
     }
+}
+
+pub fn mark(point: POINT) {
+    let ticket = GENERATION.fetch_add(1, Ordering::SeqCst) + 1;
+    let _ = std::thread::Builder::new()
+        .name("target-ring".into())
+        .spawn(move || show(ticket, Some(point)));
+}
+
+fn ring() -> Option<Vec<u8>> {
+    let mut image = tiny_skia::Pixmap::new(48, 48)?;
+    let path = tiny_skia::PathBuilder::from_circle(24.0, 24.0, 17.0)?;
+    for (width, color) in [(6.0, [12, 31, 35]), (3.0, [129, 248, 214])] {
+        let mut paint = tiny_skia::Paint::default();
+        paint.set_color_rgba8(color[0], color[1], color[2], 255);
+        image.stroke_path(
+            &path,
+            &paint,
+            &tiny_skia::Stroke {
+                width,
+                ..Default::default()
+            },
+            tiny_skia::Transform::identity(),
+            None,
+        );
+    }
+    let mut pixels = image.data().to_vec();
+    for p in pixels.as_chunks_mut::<4>().0 {
+        p.swap(0, 2)
+    }
+    Some(pixels)
 }
 
 fn pixels() -> Option<Vec<u8>> {
@@ -54,8 +85,10 @@ fn position(x: i32, y: i32, bounds: RECT, t: f32) -> POINT {
 
 use windows_sys::Win32::Foundation::RECT;
 
-fn show(ticket: u64) {
-    let Some(bytes) = pixels() else { return };
+fn show(ticket: u64, fixed: Option<POINT>) {
+    let Some(bytes) = (if fixed.is_some() { ring() } else { pixels() }) else {
+        return;
+    };
     let info = BITMAPINFO {
         bmiHeader: BITMAPINFOHEADER {
             biSize: size_of::<BITMAPINFOHEADER>() as u32,
@@ -120,6 +153,10 @@ fn show(ticket: u64) {
                     TranslateMessage(&msg);
                     DispatchMessageW(&msg);
                 }
+                if visible && fixed.is_some() {
+                    std::thread::sleep(Duration::from_millis(25));
+                    continue;
+                }
                 let mut cursor = POINT::default();
                 if GetCursorPos(&mut cursor) == 0 {
                     break;
@@ -135,12 +172,19 @@ fn show(ticket: u64) {
                 {
                     break;
                 }
-                let dst = position(
-                    cursor.x,
-                    cursor.y,
-                    monitor.rcMonitor,
-                    start.elapsed().as_secs_f32(),
-                );
+                let dst = if let Some(point) = fixed {
+                    POINT {
+                        x: point.x - SIDE / 2,
+                        y: point.y - SIDE / 2,
+                    }
+                } else {
+                    position(
+                        cursor.x,
+                        cursor.y,
+                        monitor.rcMonitor,
+                        start.elapsed().as_secs_f32(),
+                    )
+                };
                 if UpdateLayeredWindow(
                     hwnd,
                     null_mut(),

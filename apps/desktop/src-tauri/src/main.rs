@@ -1,8 +1,10 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod chat;
+mod control;
 #[cfg(windows)]
 mod indicator;
+mod ollama;
 mod providers;
 #[cfg(all(test, windows))]
 mod smoke;
@@ -108,6 +110,16 @@ async fn transcribe(samples: Vec<i16>, language: String) -> Result<String, &'sta
 
 fn main() {
     tauri::Builder::default()
+        .manage(control::Controller::default())
+        .on_window_event(|window, event| {
+            if matches!(
+                event,
+                tauri::WindowEvent::CloseRequested { .. } | tauri::WindowEvent::Destroyed
+            ) {
+                use tauri::Manager;
+                window.state::<control::Controller>().stop();
+            }
+        })
         .manage(Mutex::new(InstantCommands::default()))
         .manage(chat::Account::default())
         .manage(providers::Keys::default())
@@ -115,10 +127,17 @@ fn main() {
             preview,
             transcribe,
             mcp_path,
+            control::supports_live,
+            control::live_start,
+            control::live_cancel,
+            control::live_approve,
             feedback,
             providers::use_key,
             providers::forget_key,
             providers::api_ask,
+            ollama::ollama_list,
+            ollama::ollama_prepare,
+            ollama::ollama_ask,
             chat::sign_in,
             chat::sign_out,
             chat::ask
