@@ -1,0 +1,43 @@
+#!/usr/bin/env python3
+"""One JSON request over SSH stdin. No listener, model or shell execution."""
+import datetime
+import json
+import os
+from pathlib import Path
+import shutil
+import sys
+import uuid
+
+
+def run(request, home, grants):
+    role, action = request["role"], request["action"]
+    if (set(request) != {"role", "action"} or
+            role not in ("dash", "pip", "sage") or
+            action not in ("status", "report") or
+            f"{role}.{action}" not in grants):
+        raise ValueError("denied")
+    disk = shutil.disk_usage(home)
+    result = dict(ok=True, role=role, action=action, total=disk.total, free=disk.free)
+    if action == "report":
+        reports = home / ".nosedive" / "reports"
+        if reports.parent.is_symlink() or reports.is_symlink():
+            raise ValueError("unexpected report directory")
+        reports.mkdir(parents=True, exist_ok=True, mode=0o700)
+        now = datetime.datetime.now(datetime.timezone.utc).isoformat()
+        with (reports / f"{uuid.uuid4()}.json").open("x", encoding="utf8") as out:
+            json.dump(dict(result, utc=now), out)
+    return result
+
+
+if __name__ == "__main__":
+    os.umask(0o077)
+    try:
+        home = Path.home()
+        grants = (home / ".nosedive" / "allow").read_text(encoding="utf8").splitlines()
+        raw = sys.stdin.buffer.readline(513)
+        if len(raw) > 512 or not raw.endswith(b"\n"):
+            raise ValueError("invalid input")
+        print(json.dumps(run(json.loads(raw), home, grants)))
+    except (KeyError, TypeError, ValueError, OSError):
+        print('{"ok":false}')
+        sys.exit(1)

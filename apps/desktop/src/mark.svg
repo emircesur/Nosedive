@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+<defs><linearGradient id="leaf" x1=".25" x2=".7" y2="1"><stop stop-color="#3eea9d"/><stop offset=".52" stop-color="#03bd78"/><stop offset="1" stop-color="#007452"/></linearGradient></defs>
+<path stroke="white" stroke-width="3.5" stroke-linejoin="round" fill="url(#leaf)" d="M6 10Q4 4 10 6L55 25Q62 29 54 32L37 37 31 54Q28 62 24 54Z"/>
+<path fill="#006947" opacity=".56" d="M9 9L37 37 31 54Q28 62 24 54Z"/>
+<path fill="#b5ffe0" opacity=".73" d="M9 9L51 27 35 27Z"/></svg>

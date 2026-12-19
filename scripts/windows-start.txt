@@ -5,6 +5,7 @@ Kullanım riski size aittir. Kullanarak DISCLAIMER.md koşullarını kabul eders
 
 Extract the full folder. Start nosedive-desktop.exe on Windows with WebView2.
 The interface opens in English or Turkish. No account is needed for local previews.
+Read nose.md for voice, reviewed tasks, phone pairing and VPS permissions.
 See connections.md for model access, billing, microphone setup and Claude Code.
 Keep nosedive.exe next to the desktop app for MCP and command-line previews.
 This build is unsigned. Control can change real windows after explicit approval.

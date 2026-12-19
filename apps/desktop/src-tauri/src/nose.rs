@@ -1,0 +1,68 @@
+//! Fixed filenames, no model access to disk. Preferences never confer permissions.
+use std::{fs, path::Path};
+use tauri::Manager;
+type Result<T> = std::result::Result<T, &'static str>;
+fn file(base: &Path, role: &str, name: &str, save: Option<String>) -> Result<String> {
+    if !matches!(role, "dash" | "pip" | "sage") || !matches!(name, "heart.md" | "memory.md") {
+        return Err("profile");
+    }
+    let folder = base.join("nose").join(role);
+    let path = folder.join(name);
+    fs::create_dir_all(&folder).map_err(|_| "folder")?;
+    if path.is_symlink() || folder.is_symlink() || base.join("nose").is_symlink() {
+        return Err("profile");
+    }
+    if let Some(text) = save {
+        if text.len() > 4096 || text.contains('\0') {
+            return Err("size");
+        }
+        fs::write(&path, text.as_bytes()).map_err(|_| "save")?;
+        return Ok(text);
+    }
+    if !path.exists() {
+        let default = if name == "memory.md" {
+            ""
+        } else {
+            match role {
+                "dash" => "I am Dash, a Nose assistant. Be warm, practical and direct.",
+                "pip" => "I am Pip, a Nose assistant. Answer in one or two short sentences.",
+                _ => "I am Sage, a Nose assistant. Teach one step at a time.",
+            }
+        };
+        fs::write(&path, default.as_bytes()).map_err(|_| "save")?;
+    }
+    if path.metadata().map_err(|_| "read")?.len() > 4096 {
+        return Err("size");
+    }
+    fs::read_to_string(path).map_err(|_| "read")
+}
+#[tauri::command]
+pub fn profile(
+    app: tauri::AppHandle,
+    role: String,
+    name: String,
+    save: Option<String>,
+) -> Result<String> {
+    file(
+        &app.path().app_local_data_dir().map_err(|_| "folder")?,
+        &role,
+        &name,
+        save,
+    )
+}
+#[test]
+fn editable_and_isolated() {
+    let base = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
+    assert!(file(&base, "..", "memory.md", None).is_err());
+    assert!(file(&base, "pip", "../a", None).is_err());
+    assert!(
+        file(&base, "sage", "heart.md", None)
+            .unwrap()
+            .contains("Sage")
+    );
+    assert!(file(&base, "dash", "memory.md", Some("a".repeat(4097))).is_err());
+    file(&base, "dash", "memory.md", Some("Türkçe".into())).unwrap();
+    assert_eq!(file(&base, "dash", "memory.md", None).unwrap(), "Türkçe");
+    assert_eq!(file(&base, "pip", "memory.md", None).unwrap(), "");
+    fs::remove_dir_all(base).unwrap();
+}

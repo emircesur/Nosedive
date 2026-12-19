@@ -32,7 +32,7 @@ pub fn mark(point: POINT) {
 fn ring() -> Option<Vec<u8>> {
     let mut image = tiny_skia::Pixmap::new(48, 48)?;
     let path = tiny_skia::PathBuilder::from_circle(24.0, 24.0, 17.0)?;
-    for (width, color) in [(6.0, [12, 31, 35]), (3.0, [129, 248, 214])] {
+    for (width, color) in [(6.0, [12, 31, 35]), (3.0, [41, 232, 146])] {
         let mut paint = tiny_skia::Paint::default();
         paint.set_color_rgba8(color[0], color[1], color[2], 255);
         image.stroke_path(
@@ -54,7 +54,7 @@ fn ring() -> Option<Vec<u8>> {
 }
 
 fn pixels() -> Option<Vec<u8>> {
-    let sprite = tiny_skia::Pixmap::decode_png(include_bytes!("../icons/dash48.png")).ok()?;
+    let sprite = tiny_skia::Pixmap::decode_png(include_bytes!("../icons/mark48.png")).ok()?;
     if (sprite.width(), sprite.height()) != (SIDE as u32, SIDE as u32) {
         return None;
     }

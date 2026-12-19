@@ -1,4 +1,4 @@
-//! Windows single-operation backend. COM references never leave the worker apartment.
+//! Windows UI Automation backend. COM references never leave the worker apartment.
 use super::workflow::{Escape, Operation, PICK, Request, Result};
 use serde_json::{Value, json};
 use std::{
@@ -149,6 +149,7 @@ fn protected(element: &IUIAutomationElement) -> Result<bool> {
 
 fn permitted_role(action: &Operation, role: UIA_CONTROLTYPE_ID) -> bool {
     match action {
+        Operation::Assist { .. } => false,
         Operation::Point => true,
         Operation::Click | Operation::Invoke => role == UIA_ButtonControlTypeId,
         Operation::Replace(_) => role == UIA_EditControlTypeId,
@@ -413,12 +414,24 @@ fn wait_for(request: &Request, duration: Duration) -> Result<()> {
     request.pending()
 }
 
+mod assist;
+mod decision;
 fn perform(op: Operation, request: &Request, progress: &Channel<Value>) -> Result<&'static str> {
     let begin = Instant::now();
     let apartment = Apartment::open()?;
     let client = apartment.client()?;
     wait_for(request, PICK.saturating_sub(begin.elapsed()))?;
     let at = cursor()?;
+    if let Operation::Assist { model, goal } = op {
+        return assist::run(
+            &client,
+            at,
+            &goal,
+            request,
+            |msg| progress.send(msg).map_err(|_| "cancelled"),
+            |scene| decision::next(&model, &goal, scene),
+        );
+    }
     let target = select(&client, at, &op)?;
     request.pending()?;
     crate::indicator::mark(at);
@@ -445,6 +458,11 @@ pub(super) fn run(
     request: Arc<Request>,
     progress: &Channel<Value>,
 ) -> Result<&'static str> {
+    let limit = if matches!(op, Operation::Assist { .. }) {
+        180
+    } else {
+        24
+    };
     let monitor = request.clone();
     let _guard = thread::Builder::new()
         .name("escape".into())
@@ -453,7 +471,7 @@ pub(super) fn run(
             let start = Instant::now();
             while monitor.pending().is_ok() {
                 if esc.sample(held(VK_ESCAPE), Instant::now())
-                    || start.elapsed() > Duration::from_secs(24)
+                    || start.elapsed() > Duration::from_secs(limit)
                 {
                     monitor.cancel();
                     break;

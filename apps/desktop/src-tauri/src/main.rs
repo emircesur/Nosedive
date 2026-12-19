@@ -1,13 +1,17 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod audio;
+mod bridge;
 mod chat;
 mod control;
 #[cfg(windows)]
 mod indicator;
+mod nose;
 mod ollama;
 mod providers;
 #[cfg(all(test, windows))]
 mod smoke;
+mod vps;
 
 #[tauri::command]
 fn feedback(active: bool) {
@@ -122,9 +126,22 @@ fn main() {
         })
         .manage(Mutex::new(InstantCommands::default()))
         .manage(chat::Account::default())
+        .manage(bridge::Bridge::default())
+        .manage(audio::Key::default())
         .manage(providers::Keys::default())
         .invoke_handler(tauri::generate_handler![
             preview,
+            nose::profile,
+            vps::vps_once,
+            bridge::bridge_open,
+            bridge::bridge_code,
+            bridge::bridge_close,
+            bridge::bridge_status,
+            audio::voice_key,
+            audio::list_voices,
+            audio::speech,
+            audio::cloud_transcribe,
+            audio::voice_offer,
             transcribe,
             mcp_path,
             control::supports_live,

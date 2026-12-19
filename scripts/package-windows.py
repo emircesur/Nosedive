@@ -47,7 +47,7 @@ def dependency_notices():
             if f not in files:
                 files.append(f)
         add("Rust " + name, package["license"], files)
-    for name in ("react", "react-dom", "scheduler", "@tauri-apps/api"):
+    for name in ("react", "react-dom", "lucide-react", "scheduler", "@tauri-apps/api"):
         path = APP / "node_modules" / name
         p = json.loads((path / "package.json").read_bytes())
         add("JavaScript " + name + " " + p["version"], p["license"], sorted(path.glob("LICENSE*")))
@@ -66,7 +66,7 @@ def package(root):
         APP / "src-tauri/target/release/nosedive-desktop.exe",
         REPO / "DISCLAIMER.md", REPO / "LICENSE", REPO / "THIRD_PARTY_NOTICES.md",
         REPO / "docs/connections.md", REPO / "docs/windows-control.md",
-        REPO / "docs/safety.md", REPO / "docs/privacy.md"
+        REPO / "docs/nose.md", REPO / "apps/vps/nosedive-worker", REPO / "docs/safety.md", REPO / "docs/privacy.md"
     ]
     members = [p.name for p in paths] + ["START.txt", "Dependency-Licenses.txt"]
     archive = folder.with_suffix(".zip")

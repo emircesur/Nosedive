@@ -33,3 +33,16 @@ The [Skydive announcement](https://openai.com/index/meet-skydive/) and [launch n
 ## Benchmark boundary
 
 [Freefall's offline harness](https://github.com/walidboulanouar/freefall/blob/67d3757/scripts/bench_speed.py) measures from the last voiced PCM chunk, and the [published release run](https://github.com/walidboulanouar/freefall/blob/67d3757/BENCHMARKS.md) includes negative endpoints. Compare action minus endpoint per sample. A serial 20 ms application acknowledgement precludes a 6 ms release-to-ack median. Report framework work and elapsed time independently. Model tests require the same model and device, successful outcomes and raw samples.
+
+## DeskDive review
+
+[DeskDive def787a](https://github.com/lymvista/DeskDive/tree/def787a602419dcd3662ee1ccba5e7e2bb789040) separates speech, planning, decision, actuation and verification. We adopted its [local candidate ranking](https://github.com/lymvista/DeskDive/blob/def787a602419dcd3662ee1ccba5e7e2bb789040/src/models/decider/local.rs) under the [MIT option](https://github.com/lymvista/DeskDive/blob/def787a602419dcd3662ee1ccba5e7e2bb789040/LICENSE-MIT). The adapted matcher handles Turkish labels and stops on equal scores. The [composite decision route](https://github.com/lymvista/DeskDive/blob/def787a602419dcd3662ee1ccba5e7e2bb789040/src/models/decider/composite.rs) informed our local-first choice. A user can select rules, rules with a local fallback or a dedicated Ollama decision model for each character.
+
+Windows UI Automation retains control over target selection and validation. A language model cannot supply pointer coordinates or answer the approval dialog. Each step gets a new observation and one approval. The current approach lacks full frame verification, cross-window tasks and platform parity. DeskDive's published timings describe different hardware and tasks. No speed ranking follows from those numbers.
+
+## Current integration checks
+
+- A disposable Win32 window changes a button label, offers a field and contains a password control. The test exercises two fresh approvals and verifies the resulting test text without desktop input injection.
+- The separate local Ollama check uses a synthetic scene and tests structure and target choice with Qwen3-VL 2B Instruct. It does not click a real application.
+- The Android 15 emulator and a Windows listener exchanged a Turkish scroll preview over reverse forwarding. In a separate session with chat enabled and profile sharing off, Qwen3-VL 2B Instruct on the PC answered `16+26` with `42` on the phone. Neither session granted desktop control.
+- Installed Windows speech synthesis generates a WAV without playback. OpenAI and Gemini require separate live account testing. Physical phone microphone quality, real Drive input and production SSH deployment remain unverified.

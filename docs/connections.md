@@ -4,7 +4,7 @@ Read the [risk notice](../DISCLAIMER.md) first. Use an account you control and c
 
 ## Desktop model access
 
-Open **Connections** in the title bar. Choose an account or enter one API key. A key replaces the previous API key in memory. The format check is local. The first submitted request tests actual access. **Forget key** clears it. Cloud prompts are single-turn, text-only requests. The composer is cleared when crossing between local and cloud modes. The selected service and model appear on the command bar.
+Open **Connections** in the title bar. Choose an account or enter one API key. A key replaces the previous API key in memory. The format check is local. The first submitted request tests actual access. **Forget key** clears it. Cloud text chat can include up to four recent messages for the selected character, route and model. The composer is cleared when crossing between local and cloud modes. The selected service and model appear on the command bar.
 
 | Choice | How to connect | Where requests go |
 |---|---|---|
@@ -54,4 +54,4 @@ Both profiles use stdin and stdout only. The client can relay tool output to its
 
 ## Voice
 
-Enable local voice in **Connections → Voice & motion** only if you control a whisper.cpp server at `http://127.0.0.1:8178/inference`. Start it manually with a multilingual model, for example `whisper-server --host 127.0.0.1 --port 8178 -m path/to/ggml-base.bin`. Hold Ctrl+Space while the window is focused or toggle the microphone. Audio is sent as 16 kHz mono WAV on release, up to 30 seconds. Set the UI language to match the speech. Voice is unavailable in Model mode. A failed transcription never falls back to a cloud service.
+Enable local voice in **Connections → Voice & motion** only if you control a whisper.cpp server at `http://127.0.0.1:8178/inference`. Start it manually with a multilingual model, for example `whisper-server --host 127.0.0.1 --port 8178 -m path/to/ggml-base.bin`. Hold Ctrl+Space while the window is focused or toggle the microphone. Audio is sent as 16 kHz mono WAV on release, up to 30 seconds. Set the UI language to match the speech. Model dictation creates a draft. Review it before sending. See [Nose](nose.md) for online transcription, read-aloud settings and live calls. A failed transcription never falls back to a cloud service.

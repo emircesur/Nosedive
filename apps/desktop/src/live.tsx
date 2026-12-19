@@ -1,8 +1,21 @@
+import { Avatar, type Role } from "./wave";
 import { useState, useRef, useEffect } from "react";
 import { Channel, invoke } from "@tauri-apps/api/core";
 import "./live.css";
 
 const eng = {
+  ambiguous: "More than one target matches. Select a single control instead.",
+  assist: "Task",
+  task: "Task",
+  planning: "Choosing the next step",
+  observing: "Reading the window again",
+  repeat: "Repeated proposal blocked.",
+  unchanged: "No change visible. Check the app before continuing.",
+  ended: "No more proposals. Check the result in the app.",
+  limit: "Six steps reached. Check your app.",
+  ollama: "Select an installed model in Settings → Ollama.",
+  taskHint:
+    "Hover over the app. Local Ollama sees button names and field positions in this window. Approve each action separately. Up to six steps.",
   point: "Highlight",
   invoke: "Press a button",
   replace: "Replace text",
@@ -54,6 +67,18 @@ const eng = {
   reviewNote: "Check the highlighted control and the app before you approve.",
 };
 const tur: typeof eng = {
+  ambiguous: "Birden fazla hedef eşleşiyor. Tek hedef seç.",
+  assist: "Görev",
+  task: "Görev",
+  planning: "Sıradaki adım seçiliyor",
+  observing: "Pencere tekrar okunuyor",
+  repeat: "Aynı öneri tekrarlandığı için durdu.",
+  unchanged: "Değişiklik gözlenmedi. Uygulamayı kontrol et.",
+  ended: "Öneriler bitti. Sonucu uygulamada kontrol et.",
+  limit: "Altı adım sınırına ulaşıldı. Sonucu kontrol et.",
+  ollama: "Ayarlar → Ollama’dan kurulu model seç.",
+  taskHint:
+    "İmleci hedef pencereye getir. Yerel Ollama bu penceredeki düğme adlarını ve alan konumlarını görür. Her adımda onay gerekir. En fazla altı adım.",
   point: "İşaretle",
   invoke: "Düğmeye bas",
   replace: "Metni değiştir",
@@ -103,6 +128,7 @@ const tur: typeof eng = {
   reviewNote: "Onaylamadan önce uygulamayı ve işaretlenen alanı kontrol et.",
 };
 const actions = {
+  task: ["assist"],
   guide: ["point"],
   bg: ["invoke", "replace"],
   drive: ["click", "down", "up"],
@@ -111,6 +137,10 @@ type Mode = keyof typeof actions;
 type Action = (typeof actions)[Mode][number];
 type Phase =
   | "idle"
+  | "planning"
+  | "observing"
+  | "ended"
+  | "limit"
   | "picking"
   | "review"
   | "verify"
@@ -121,6 +151,9 @@ type Phase =
   | "marked";
 type Update = {
   state: Phase;
+  step?: number;
+  action?: Action;
+  replacement?: string;
   app?: string;
   label?: string;
   x?: number;
@@ -129,11 +162,30 @@ type Update = {
   reason?: keyof typeof eng;
 };
 
-export function Live({ tr }: { tr: boolean }) {
+export function Live({
+  tr,
+  model,
+  say,
+  draft,
+  role,
+}: {
+  tr: boolean;
+  model: string;
+  say: (msg: string) => void;
+  draft: string;
+  role: Role;
+}) {
   const s = tr ? tur : eng;
-  const [mode, choose] = useState<Mode>("guide");
-  const [action, pick] = useState<Action>("point");
-  const [value, edit] = useState("");
+  const [mode, choose] = useState<Mode>(draft ? "task" : "guide");
+  const [action, pick] = useState<Action>(draft ? "assist" : "point");
+  const [value, edit] = useState(draft.trim());
+  const [saved, save] = useState<string[]>(() =>
+    JSON.parse(localStorage["recipes-" + role] || "[]"),
+  );
+  function storeRecipes(next: string[]) {
+    save(next);
+    localStorage["recipes-" + role] = JSON.stringify(next);
+  }
   const [consent, accept] = useState(false);
   const [update, show] = useState<Update>({ state: "idle" });
   const [seconds, display] = useState(0);
@@ -141,9 +193,18 @@ export function Live({ tr }: { tr: boolean }) {
   const mounted = useRef(true);
   const active = useRef(false);
   const phase = update.state;
-  const busy = ["picking", "review", "verify", "mark"].includes(phase);
-  const needText = action === "replace";
+  const busy = [
+    "picking",
+    "review",
+    "verify",
+    "mark",
+    "planning",
+    "observing",
+  ].includes(phase);
+  const task = mode === "task";
+  const needText = action === "replace" || task;
   const valid =
+    (!task || !!model) &&
     (!needText ||
       (value.trim() && new TextEncoder().encode(value).length <= 512)) &&
     (mode !== "drive" || consent);
@@ -155,7 +216,7 @@ export function Live({ tr }: { tr: boolean }) {
     };
   }, []);
   useEffect(() => {
-    if (!busy) return;
+    if (!busy || phase === "planning" || phase === "observing") return;
     const timer = setInterval(
       () =>
         display(
@@ -164,7 +225,7 @@ export function Live({ tr }: { tr: boolean }) {
       80,
     );
     return () => clearInterval(timer);
-  }, [busy]);
+  }, [busy, phase]);
   function reset() {
     active.current = false;
     accept(false);
@@ -173,12 +234,27 @@ export function Live({ tr }: { tr: boolean }) {
   }
   function receive(next: Update) {
     if (!mounted.current) return;
+    if (next.state === "planning" || next.state === "observing") {
+      show(next);
+      say(s[next.state]);
+      return;
+    }
     if (next.state === "mark" || next.state === "review") {
       const sec = next.state === "mark" ? 4 : 15;
       deadline.current = performance.now() + sec * 1000;
       display(sec);
+      say(next.state === "review" ? s.ask : s.mark);
     } else {
       active.current = false;
+      say(
+        next.state === "error"
+          ? s.blocked
+          : next.state === "submitted"
+            ? s.submitted
+            : next.state === "ended"
+              ? s.ended
+              : s.reset,
+      );
       edit("");
       accept(false);
     }
@@ -195,7 +271,11 @@ export function Live({ tr }: { tr: boolean }) {
     try {
       await invoke("live_start", {
         action,
-        replacement: needText ? value : "",
+        replacement: task
+          ? JSON.stringify({ model, goal: value })
+          : needText
+            ? value
+            : "",
         driveConsent: mode === "drive" && consent,
         progress: channel,
       });
@@ -220,7 +300,7 @@ export function Live({ tr }: { tr: boolean }) {
   return (
     <section className="live">
       <nav>
-        {(["guide", "bg", "drive"] as const).map((m) => (
+        {(["guide", "bg", "drive", "task"] as const).map((m) => (
           <button
             key={m}
             className="small"
@@ -237,29 +317,41 @@ export function Live({ tr }: { tr: boolean }) {
           {s.local}
         </span>
       </nav>
+      <div className="noseHeader">
+        <Avatar role={role} state={phase} />
+        <strong>{task ? s.task : s[mode]}</strong>
+      </div>
       {phase === "idle" ? (
         <>
           <div className="row">
-            <select
-              aria-label={s.ask}
-              value={action}
-              onChange={(e) => {
-                reset();
-                pick(e.target.value as Action);
-              }}
-            >
-              {actions[mode].map((a) => (
-                <option key={a} value={a}>
-                  {s[a]}
-                </option>
-              ))}
-            </select>
+            {!task && (
+              <select
+                aria-label={s.ask}
+                value={action}
+                onChange={(e) => {
+                  reset();
+                  pick(e.target.value as Action);
+                }}
+              >
+                {actions[mode].map((a) => (
+                  <option key={a} value={a}>
+                    {s[a]}
+                  </option>
+                ))}
+              </select>
+            )}
             {needText && (
               <input
                 className="field"
                 value={value}
                 onChange={(e) => edit(e.target.value)}
-                placeholder={s.fill}
+                placeholder={
+                  task
+                    ? tr
+                      ? "yaz Elif > bas Ara"
+                      : "type Elif > press Search"
+                    : s.fill
+                }
                 aria-label={s.fill}
                 autoComplete="off"
                 spellCheck="false"
@@ -267,13 +359,21 @@ export function Live({ tr }: { tr: boolean }) {
             )}
           </div>
           <p>
-            {needText
-              ? s.replaceInfo
-              : mode === "drive"
-                ? s.driveInfo
-                : mode === "bg"
-                  ? s.bgInfo
-                  : s.never}
+            {task
+              ? model
+                ? model === "rules"
+                  ? tr
+                    ? "Her adımı > ile ayır. Yazmak için tek bir alan, basmak için düğmenin tam adı gerekir. Her adımı onayla."
+                    : "Separate steps with >. Use a unique edit field and exact button names. Review every step."
+                  : s.taskHint
+                : s.ollama
+              : needText
+                ? s.replaceInfo
+                : mode === "drive"
+                  ? s.driveInfo
+                  : mode === "bg"
+                    ? s.bgInfo
+                    : s.never}
           </p>
           {mode === "drive" && (
             <label>
@@ -285,38 +385,95 @@ export function Live({ tr }: { tr: boolean }) {
               {s.opt}
             </label>
           )}
+          {task && (
+            <div className="row">
+              <select
+                aria-label={tr ? "Kayıtlı görevler" : "Saved tasks"}
+                value={saved.includes(value) ? value : ""}
+                onChange={(e) => edit(e.target.value)}
+              >
+                <option value="">
+                  {tr ? "Kayıtlı görevler" : "Saved tasks"}
+                </option>
+                {saved.map((recipe) => (
+                  <option key={recipe}>{recipe}</option>
+                ))}
+              </select>
+              <button
+                className="small"
+                disabled={
+                  !valid || (!saved.includes(value) && saved.length >= 10)
+                }
+                onClick={() =>
+                  storeRecipes(
+                    saved.includes(value)
+                      ? saved.filter((v) => v !== value)
+                      : [value, ...saved],
+                  )
+                }
+              >
+                {saved.includes(value)
+                  ? tr
+                    ? "Sil"
+                    : "Remove"
+                  : tr
+                    ? "Bu cihazda kaydet"
+                    : "Save on device"}
+              </button>
+            </div>
+          )}
+          {task && model && (
+            <p>
+              {model === "rules"
+                ? tr
+                  ? "Yerel kurallar"
+                  : "Local rules"
+                : "Ollama · " + model}
+            </p>
+          )}
           <button className="primary" disabled={!valid} onClick={start}>
             {s.pick}
           </button>
         </>
       ) : busy ? (
         <div className="liveStatus" role="status">
+          {phase === "review" && <div key={update.token} className="timeout" />}
           <div className="row">
             <strong>
-              {phase === "picking"
-                ? seconds
-                  ? s.picking
-                  : s.waiting
-                : phase === "review"
-                  ? s.ask
-                  : phase === "mark"
-                    ? s.mark
-                    : s.verify}
+              {update.step && update.step + " / 6 · "}
+              {phase === "planning" || phase === "observing"
+                ? s[phase]
+                : phase === "picking"
+                  ? seconds
+                    ? s.picking
+                    : s.waiting
+                  : phase === "review"
+                    ? s.ask
+                    : phase === "mark"
+                      ? s.mark
+                      : s.verify}
             </strong>
             <span className="fill" />
-            <b>{phase === "verify" ? "" : seconds + " s"}</b>
+            <b>
+              {["verify", "planning", "observing"].includes(phase)
+                ? ""
+                : seconds + " s"}
+            </b>
           </div>
-          {phase === "picking" ? (
+          {phase === "planning" || phase === "observing" ? (
+            <p>{update.app}</p>
+          ) : phase === "picking" ? (
             <p>{s.aim}</p>
           ) : (
             <>
               <p className="target">
-                <bdi>{update.app}</bdi> · {update.x}, {update.y} · {s[action]}{" "}
+                <bdi>{update.app}</bdi> · {update.x}, {update.y} ·{" "}
+                {s[update.action ?? action]}{" "}
                 {update.label && <bdi>“{update.label}”</bdi>}
               </p>
-              {needText ? (
+              {(task ? update.action === "replace" : needText) ? (
                 <p className="replacement">
-                  <bdi>{value}</bdi>
+                  <bdi>{task ? update.replacement : value}</bdi>
                 </p>
               ) : (
                 phase === "review" && <p>{s.reviewNote}</p>
@@ -344,11 +501,13 @@ export function Live({ tr }: { tr: boolean }) {
           <p>
             {phase === "error"
               ? s[update.reason ?? "unavailable"] || s.unavailable
-              : phase === "marked"
-                ? s.marked
-                : phase === "submitted"
-                  ? s.submitted
-                  : s.input}
+              : phase === "ended" || phase === "limit"
+                ? s[phase]
+                : phase === "marked"
+                  ? s.marked
+                  : phase === "submitted"
+                    ? s.submitted
+                    : s.input}
           </p>
           <button className="small" onClick={reset}>
             {s.reset}

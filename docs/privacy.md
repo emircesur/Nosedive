@@ -8,7 +8,11 @@
 | Optional log | Step index, verb, gate result and relative nanosecond clocks | None |
 | Bench and replay | Local fixtures and timing records | None |
 | Standard or compact MCP | Synthetic elements and redacted decisions via stdio | No Nosedive listener. The host may share tool output with its provider |
-| Desktop voice | In-memory WAV on release | Local whisper-server on port 8178 only |
+| Desktop voice | In-memory WAV on release | Local Whisper by default or opt-in OpenAI transcription |
+| Read aloud and calls | Text for speech or microphone audio while connected | Windows, local Kokoro, local Whisper and Ollama, or the selected OpenAI or Gemini service |
+| Nose | Profile files and saved tasks are plain text. Chat history is held in memory | Local profiles go to local chat. Cloud chat receives the current message and recent turns |
+| USB | Short-lived pairing secrets, submitted text | Android reverse forwarding to loopback and optional authorized Ollama chat |
+| VPS | Selected character, operation and host alias | SSH to the selected host after confirmation |
 | Windows companion | Cursor position while pending | None |
 | Windows Control | Selected position, executable basename, UI Automation metadata and any replacement in memory. Escape and modifier state plus last-input time for cancellation | Local OS and chosen target app only. That app may send data itself |
 | Local text model | Submitted prompt and optional synthetic command examples | Ollama on 127.0.0.1:11434, with redirects and proxy use disabled |
@@ -18,6 +22,6 @@
 
 There is no telemetry. Build tooling can download dependencies and advisory databases. Do not put secrets in shell arguments or terminal history. Screen capture is disabled by default. Capture does not run OCR, read accessibility field values or save images. Visible sensitive information can still appear in raw pixels. Close it before capture. A display selection is explicit permission for that local preview alone. There is no implied provider consent.
 
-The desktop saves the display language and notice acceptance in the webview. Signing out clears the ChatGPT token in memory. The non-secret client registration, account binding and host ID remain in the local app data directory for dev.nosedive.desktop. Close the application and remove that directory and the app's webview profile to reset local settings. Remove reports and logs you created separately. The system browser and providers have their own retention policies.
+The desktop saves language, notice acceptance, selected character, speech preferences, decision model and explicitly saved task text in the webview. Signing out clears the ChatGPT token in memory. The non-secret client registration, account binding and host ID remain in the local app data directory for dev.nosedive.desktop. Close the application and remove that directory and the app's webview profile to reset local settings. Remove reports and logs you created separately. The system browser and providers have their own retention policies.
 
-API keys are entered in a masked field and passed to Rust. Nosedive does not save them to disk. Clearing the field or removing a key does not erase clipboard history or revoke a request already sent. Use only local services you trust. A process listening on the configured loopback port can read submitted audio or synthetic test images.
+API keys are entered in masked fields. The Gemini voice key is used by the WebSocket client in the webview. Other API keys are passed to Rust. Nosedive does not save them to disk. Clearing the field or removing a key does not erase clipboard history or revoke a request already sent. Use only local services you trust. A process listening on the configured loopback port can read submitted audio or synthetic test images.

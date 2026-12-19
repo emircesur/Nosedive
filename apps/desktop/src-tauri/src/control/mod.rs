@@ -1,4 +1,4 @@
-//! One locally reviewed operation per selection. No model or MCP entry point.
+//! Every operation needs a fresh local review. MCP never enters this path.
 #[cfg(windows)]
 mod win;
 #[cfg(windows)]
@@ -80,7 +80,10 @@ pub fn live_start(
             return Err("invalid");
         }
         let controller = control.inner().clone();
-        let request = Arc::new(workflow::Request::default());
+        let request = Arc::new(workflow::Request::new(matches!(
+            op,
+            workflow::Operation::Assist { .. }
+        )));
         let mut current = controller.active.lock().map_err(|_| "busy")?;
         if current.is_some() {
             return Err("busy");

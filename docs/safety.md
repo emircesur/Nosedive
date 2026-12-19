@@ -11,7 +11,7 @@ The CLI runs a local demonstration and previews command lines. No operating syst
 
 Press Ctrl+C to interrupt the CLI. Never rely on this release for unattended work.
 
-The separate [Windows Control panel](windows-control.md) can dispatch a single reviewed operation. It checks for Escape twice during selection and review even outside the bar. It also checks the OS last-input timestamp after approval, compares the accessibility element and window before dispatch, and refuses password elements. The review expires in 15 seconds. Final checks must finish within 1.5 seconds of approval. There is no automatic retry. Actions can have irreversible effects.
+The separate [Windows Control panel](windows-control.md) dispatches one reviewed operation per approval. A Nose task can request a new review after observing the window again. It checks for Escape twice during selection and review even outside the bar. It also checks the OS last-input timestamp after approval, compares the accessibility element and window before dispatch, and refuses password elements. The review expires in 15 seconds. Final checks must finish within 1.5 seconds of approval. There is no automatic retry. Actions can have irreversible effects.
 
 The desktop stop button and double Escape work while the window is focused. They end recording or discard a pending response. A request that reached a provider can still incur usage. Model replies are displayed as text. In plan mode, the parser validates the entire batch before preview and halts on the first review or denial. The Windows companion draws its own transparent, click-through window. It never moves the system pointer.
 

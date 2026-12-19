@@ -58,6 +58,15 @@ window.addEventListener("DOMContentLoaded", async ()=>{
     if(!get(".live .primary:disabled"))throw Error("Drive opt-in leaked between modes");
     await click("header .icon");
     await until(".composer");
+    await click(".dock button:nth-child(2)");
+    await until(".mascot.sage");
+    await click(".noseHeader .small:nth-last-child(1)");
+    await until("select[aria-label=Decision]");
+    await click(".dock button:nth-child(2)");
+    await click(".dock button:nth-child(4)");
+    await click(".tabs button:nth-child(4)");
+    const options=await until(".soundSettings");
+    if(options.querySelectorAll("select").length<3)throw Error("missing speech options");
   }catch(e){stage=e.message}
   await window.__TAURI_INTERNALS__.invoke("report",{stage});
 });
@@ -81,7 +90,7 @@ fn hidden_webview() {
                 std::env::temp_dir().join(format!("nosedive-smoke-{}", uuid::Uuid::new_v4()));
             std::fs::create_dir_all(&data)?;
             WebviewWindowBuilder::new(app, "main", WebviewUrl::default())
-                .inner_size(506., 365.)
+                .inner_size(544., 558.)
                 .visible(false)
                 .data_directory(data)
                 .incognito(true)

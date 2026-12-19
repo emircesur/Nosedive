@@ -17,6 +17,10 @@ static CLICKS: AtomicUsize = AtomicUsize::new(0);
 unsafe extern "system" fn proc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LRESULT {
     if msg == WM_COMMAND && w == 103 {
         CLICKS.fetch_add(1, Ordering::SeqCst);
+        // SAFETY: WM_COMMAND from the test-owned button.
+        unsafe {
+            SetWindowTextW(l as HWND, w!("Continue"));
+        }
     }
     // SAFETY: the default procedure receives the original Win32 event parameters.
     unsafe { DefWindowProcW(hwnd, msg, w, l) }
@@ -39,6 +43,7 @@ impl Drop for Fixture {
     }
 }
 fn fixture() -> Fixture {
+    CLICKS.store(0, Ordering::SeqCst);
     let (tx, rx) = mpsc::channel();
     let (exit, done) = mpsc::channel();
     // SAFETY: the thread owns the window and controls. Handles are only shared until join.
@@ -125,7 +130,7 @@ fn center(hwnd: HWND) -> POINT {
     }
 }
 
-fn allow() -> Request {
+fn idle_input() {
     let start = Instant::now();
     loop {
         let last = input_stamp().unwrap();
@@ -140,6 +145,9 @@ fn allow() -> Request {
             )
         }
     }
+}
+fn allow() -> Request {
+    idle_input();
     let request = Request::default();
     let now = Instant::now();
     let key = request.offer(now).unwrap();
@@ -230,4 +238,57 @@ fn isolated_controls() {
     assert_eq!(CLICKS.load(Ordering::SeqCst), 1);
     assert_eq!(mouse_batch(btn, &Operation::Click).unwrap().len(), 3);
     assert_eq!(mouse_batch(btn, &Operation::Wheel(-3)).unwrap().len(), 2);
+}
+#[test]
+#[ignore = "Disposable UIA task. Local rules only, no real input."]
+fn changing_window() {
+    let apartment = Apartment::open().unwrap();
+    let client = apartment.client().unwrap();
+    let ui = fixture();
+    let request = Request::new(true);
+    let mut reviewed = 0;
+    let mut seen = 0;
+    let result = assist::run(
+        &client,
+        center(ui.edit),
+        "press Nosedive test button > type apple",
+        &request,
+        |event| {
+            if event["state"] == "review" {
+                idle_input();
+                assert_eq!(
+                    event["action"],
+                    if reviewed == 0 { "invoke" } else { "replace" }
+                );
+                reviewed += 1;
+                request.approve(
+                    event["token"].as_str().unwrap(),
+                    Instant::now(),
+                    input_stamp()?,
+                )?;
+            }
+            Ok(())
+        },
+        |scene| {
+            let controls = scene["controls"].as_array().unwrap();
+            assert_eq!(controls.len(), 2);
+            let button = controls.iter().find(|v| v["kind"] == "button").unwrap();
+            assert!(!scene["controls"].to_string().contains("empty"));
+            seen += 1;
+            assert_eq!(
+                button["label"],
+                if seen == 1 {
+                    "Nosedive test button"
+                } else {
+                    "Continue"
+                }
+            );
+            decision::next("rules", "press Nosedive test button > type apple", scene)
+        },
+    );
+    crate::indicator::set(false);
+    assert_eq!(result, Ok("ended"));
+    assert_eq!((reviewed, seen), (2, 3));
+    assert_eq!(edit_value(&ui), "apple");
+    assert_eq!(CLICKS.load(Ordering::SeqCst), 1);
 }

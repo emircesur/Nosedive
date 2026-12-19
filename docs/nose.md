@@ -1,0 +1,59 @@
+# Nose and connected devices
+
+Read the [risk notice](../DISCLAIMER.md) before starting. Both applications open in preview. Allowing speech, pairing a phone or connecting a model grants no desktop input permission.
+
+## Choose a companion
+
+Dash gives practical answers. Pip keeps them short. Sage teaches one step at a time. Open **Nose → Profile & memory**. Edit one file at a time, save, and keep secrets out of both files.
+
+- `heart.md` sets the character's style.
+- `memory.md` contains the notes you choose to keep. The bot does not write this file.
+- Each file is plain UTF-8, up to 4096 bytes. On Windows look in `%LOCALAPPDATA%\dev.nosedive.desktop\nose\<profile>`. Android uses the app's private files directory. Devices have separate files.
+- Local Ollama chat includes profile notes when they fit in the prompt budget. Android requires an additional toggle to include them with PC chat. Cloud chat uses the built-in personality, recent conversation and the text you send. Cloud voice uses the built-in personality. Control, VPS and MCP never read these files.
+- In-session desktop chat threads are separated by character, route and model. Clear a thread to start over. Switching models keeps the previous thread in memory until the app exits.
+
+## Speech
+
+Choose Off, Answers or Answers & actions at first launch or in **Settings → Voice & motion**. These choices are saved per character. The mic stays off at startup. Actions use short status phrases. Speech cannot approve an action. An audio request can finish at the provider after local playback stops.
+
+| Use | Local | Optional network |
+| --- | --- | --- |
+| Dictation | whisper.cpp on port 8178 | OpenAI gpt-transcribe |
+| Read aloud | Windows installed voices or Kokoro-FastAPI, WAV at 127.0.0.1:8880 | OpenAI Realtime mini, receive-only audio |
+| Live voice | Local Whisper, selected Ollama model and Windows or Kokoro, alternating turns | OpenAI Live, Realtime or Gemini Live 1 |
+| Android | On-device recognition on Android 12+ with a compatible engine, installed offline speech voices | Optional system provider, which may process voice or text remotely |
+
+Select a local text model under **Settings → Ollama**, allow the microphone, and pick a local speech engine to use keyless voice chat. Start it in **Nose**. Local mode waits for about half a second of quiet, then transcribes and speaks a reply. Only one side speaks at a time. Noise and missing language packs can affect detection. Kokoro presets here are English. Check the language of installed Windows voices before use.
+
+For OpenAI audio enter an API project key separately. Eligible ChatGPT text access does not pay for these calls. [OpenAI Live](https://developers.openai.com/api/docs/guides/voice-webrtc) can incur charges during initialization. Enter a Google key on the Nose screen for [Gemini Live](https://ai.google.dev/gemini-api/docs/live). The WebSocket client uses the key in the connection URL. Keep diagnostics and traffic traces private. Use a restricted test key. No API keys ship with this project. Calls send microphone audio and use no camera, screen feed or automation tools. Stop with the central button or leave the tab. Continuous desktop calls are capped at ten minutes.
+
+## Local tasks on Windows
+
+Select **Nose → Decision model**. This setting is independent of text chat. Local rules work without a model. The combined route tries an explicit local match first. A selected local Ollama model can propose one step from the current set of buttons and edits. Only run servers you trust. The model receives the goal, control geometry, button names and submitted steps. Never submit secrets.
+
+1. Open **Nose → Task** with a disposable window in view. Try `type Elif > press Search` or `yaz Elif > bas Ara`. Rules need one editable field and a unique button name. Use the actual button label.
+2. Save up to ten tasks per profile on this device if desired. Saved text is visible in local webview storage. Loading one only fills the form.
+3. Start selection and move the pointer over the target window within three seconds. Review the highlighted control and any replacement, then decide whether to allow this one step.
+4. Nosedive rechecks the target and reads the controls again after submission. It never reads an edit's value. A button that leaves the visible controls unchanged stops the run after about two seconds. Check the result yourself. No change in the accessibility tree can prove a business outcome.
+
+Runs stay in one window and process. Each observation visits up to 160 nodes and considers up to 24 controls. Each run has at most six approved actions. Password controls are excluded. Inaccessible trees, covered controls, popups and applications with separate renderer processes may stop the task. Double Escape cancels pending work. External services, phone chat and persona files cannot approve controls.
+
+## Android and USB
+
+Build the frontend, set ANDROID_HOME and JAVA_HOME, then run `./scripts/build-android.ps1` from PowerShell with JDK 21, Android platform 35 and build tools 36.0.0. This creates a development APK and a local debug signing key under target/android. Do not distribute the key. The APK is a prototype, with no Play signing or updater.
+
+1. On a trusted computer authorize USB debugging. Select **Devices → Android** on Windows and run `adb reverse tcp:17846 tcp:17846` for the intended device. With multiple devices use `adb -s SERIAL reverse tcp:17846 tcp:17846`. See [Android reverse forwarding](https://developer.android.com/develop/ui/views/layout/webapps/access-local-server).
+2. If a local Ollama model is active, explicitly enable phone chat before creating the pairing code to share that model. Otherwise the bridge handles previews only.
+3. Enter the eight digits on the phone within two minutes. Five incorrect guesses invalidate the code. One in-memory token lasts up to 20 minutes. The local socket listens on loopback only. Use trusted endpoints. Other local processes can access forwarded ports.
+4. Submit a command for preview, or switch to Nose chat when permitted. Only submitted text, optional recent context and explicitly shared profile information cross the bridge. Raw voice stays out of the bridge. USB cannot drive Windows.
+5. Disconnect, remove the mapping with `adb reverse --remove tcp:17846` and revoke debugging access when finished.
+
+On Android, Nose can ask to open Wi-Fi settings, sound settings or today's calendar after a native confirmation. It does not have accessibility access or permission to operate arbitrary third-party interfaces.
+
+## Limited VPS worker
+
+A trusted operator can install `apps/vps/nosedive-worker` on a Linux host with Python 3 as an executable named `nosedive-worker` on the remote PATH. Use a dedicated unprivileged account, a restricted SSH key and a known host key verified independently. Configure a trusted Windows OpenSSH host alias. The client uses noninteractive authentication and strict host key checking.
+
+Grant only required operations in `~/.nosedive/allow` on the server, one grant per line. For example, `dash.status` permits a disk space query and `sage.report` permits saving one disk usage report under `~/.nosedive/reports`. No file means no grants. Remove a grant to revoke it for future requests. Review the host, character and operation in **Devices → VPS**. Only an explicit one-time approval starts SSH. If the connection drops, check the server before retrying.
+
+The worker accepts only these two operations. It has no arbitrary shell command, remote desktop, unattended scheduler or browser access. The local test exercises permission isolation and report creation in a temporary directory. Remote deployment requires a specific server and separate operator setup.

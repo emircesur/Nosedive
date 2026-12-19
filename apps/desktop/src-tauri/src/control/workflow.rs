@@ -11,6 +11,7 @@ pub const PICK: Duration = Duration::from_secs(3);
 
 #[derive(Debug, PartialEq)]
 pub(super) enum Operation {
+    Assist { model: String, goal: String },
     Point,
     Invoke,
     Replace(String),
@@ -20,6 +21,18 @@ pub(super) enum Operation {
 
 impl Operation {
     pub fn new(action: &str, value: String) -> Result<Self> {
+        if action == "assist" && value.len() <= 4096 {
+            let v: serde_json::Value = serde_json::from_str(&value).map_err(|_| "invalid")?;
+            let goal = v["goal"].as_str().ok_or("invalid")?.trim();
+            let model = v["model"].as_str().ok_or("invalid")?;
+            if !goal.is_empty() && goal.len() <= 512 && validate(goal).is_ok() && !model.is_empty()
+            {
+                return Ok(Self::Assist {
+                    model: model.to_owned(),
+                    goal: goal.to_owned(),
+                });
+            }
+        }
         if action != "replace" && !value.is_empty() {
             return Err("invalid");
         }
@@ -43,6 +56,7 @@ impl Operation {
     pub fn check(&self, label: &str, secure: bool) -> Result<()> {
         let target = Target::Element(1);
         let (cmd, mode) = match self {
+            Self::Assist { .. } => return Err("invalid"),
             Self::Replace(value) => (
                 Command::Type(Some(target), value.to_owned()),
                 Mode::Background,
@@ -78,14 +92,26 @@ enum Stage {
     Picking,
     Review(String, Instant),
     Approved(Instant, u32),
+    Consumed,
     Finished,
     Cancelled,
 }
 
 #[derive(Default)]
-pub(super) struct Request(Mutex<Stage>);
+pub(super) struct Request(Mutex<Stage>, bool);
 
 impl Request {
+    pub fn new(multiple: bool) -> Self {
+        Self(Mutex::default(), multiple)
+    }
+    pub fn advance(&self) -> Result<()> {
+        let mut stage = self.0.lock().map_err(|_| "busy")?;
+        if !matches!(*stage, Stage::Consumed) {
+            return Err("cancelled");
+        }
+        *stage = Stage::Picking;
+        Ok(())
+    }
     pub fn cancel(&self) {
         if let Ok(mut stage) = self.0.lock()
             && !matches!(*stage, Stage::Finished)
@@ -142,7 +168,11 @@ impl Request {
             }
             Stage::Approved(..) => {
                 if commit {
-                    *stage = Stage::Finished
+                    *stage = if self.1 {
+                        Stage::Consumed
+                    } else {
+                        Stage::Finished
+                    }
                 }
                 Ok(())
             }

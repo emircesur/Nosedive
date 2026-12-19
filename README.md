@@ -6,6 +6,10 @@
 
 An open-source desktop assistant built with Rust. English and Turkish commands open in preview. **The separate Windows Control panel can press real buttons, replace text and send mouse input after one-time approval.**
 
+## Nose
+
+Choose Dash, Pip or Sage. Each profile has editable `heart.md` and `memory.md` files, its own speech preferences, decision route and reusable Windows tasks. [Set up voice, Android, USB and the limited VPS worker](docs/nose.md).
+
 ## Desktop preview
 
 On Windows, open `nosedive-desktop.exe` with `nosedive.exe` beside it. Review the notice and try **Scroll down** or **Guide**. The companion moves beside the pointer during pending requests. **Connections → Voice & motion** lets you reduce motion or opt in to a locally installed Whisper server. Hold Ctrl+Space while focused for voice input. Press Escape twice to discard pending results.
@@ -14,7 +18,7 @@ On Windows, open `nosedive-desktop.exe` with `nosedive.exe` beside it. Review th
 
 For local model access, start Ollama, open **Connections → Ollama** and select an installed model. No subscription is required.
 
-Try [Windows Control](docs/windows-control.md) first in Guide, which marks the selected target. Background uses Windows accessibility for suitable buttons and fields. Drive can move the mouse, click a button or scroll. Keep the target visible. Review each selection, then allow it once or cancel. Double Escape stops pending selections. The CLI, voice commands and model plans remain previews.
+Try [Windows Control](docs/windows-control.md) first in Guide, which marks the selected target. Background uses Windows accessibility for suitable buttons and fields. Drive can move the mouse, click a button or scroll. Keep the target visible. Review each selection, then allow it once or cancel. Double Escape stops pending selections. The CLI and ordinary plans stay in preview. Nose tasks can propose up to six steps in the selected window. Every real operation needs separate approval.
 
 Two stdio MCP profiles are available. Run `nosedive mcp` for five individual tools or `nosedive mcp --compact` for search and batch preview. Both use synthetic data only.
 
@@ -72,7 +76,7 @@ To run the Windows WebView2 integration test after building the frontend, use `c
 
 ## Progress
 
-M1 includes desktop diagnostics, the [source review](docs/research.md), streaming parser, shortcuts, safety review, local capture, offline demo, timing records and replay. Windows includes a limited M2 backend and selected features from M3–M5. macOS and Linux live control, fully masked capture, remote nodes and Android remain under development. This build has no installer or code signature.
+M1 includes desktop diagnostics, the [source review](docs/research.md), streaming parser, shortcuts, safety review, local capture, offline demo, timing records and replay. Windows includes a limited M2 backend and selected features from M3–M5. Android is available as a development companion. macOS and Linux desktop control and fully masked capture remain under development. This build has no installer or code signature.
 
 See [shared workload measurements](BENCHMARKS.md) for Freefall and OpenDive results, failed trials and reproduction commands. The two updated tasks were retested separately. These results cover fixtures only.
 

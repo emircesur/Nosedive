@@ -1,14 +1,14 @@
 const fs = require("node:fs");
 const path = require("node:path");
 const { Resvg } = require("@resvg/resvg-js");
-const src = fs.readFileSync(path.join(__dirname, "../src/dash.svg"));
+const src = fs.readFileSync(path.join(__dirname, "../src/mark.svg"));
 const dest = path.join(__dirname, "../src-tauri/icons");
 fs.mkdirSync(dest, { recursive: true });
 const sizes = [16, 24, 32, 48, 64, 128, 256];
 const render = (width) =>
   new Resvg(src, { fitTo: { mode: "width", value: width } }).render().asPng();
 fs.writeFileSync(path.join(dest, "icon.png"), render(512));
-fs.writeFileSync(path.join(dest, "dash48.png"), render(48));
+fs.writeFileSync(path.join(dest, "mark48.png"), render(48));
 const header = Buffer.alloc(6 + 16 * sizes.length);
 header.writeUInt16LE(1, 2);
 header.writeUInt16LE(sizes.length, 4);

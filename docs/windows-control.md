@@ -28,9 +28,13 @@ The final check compares the process, root window, control identity, role, bound
 Build the frontend first. These tests never send global mouse or keyboard events.
 
 ```sh
-cargo test --manifest-path apps/desktop/src-tauri/Cargo.toml --release --locked -- --ignored --skip local_roundtrip --test-threads=1
+cargo test --manifest-path apps/desktop/src-tauri/Cargo.toml --release --locked -- --ignored --skip local_roundtrip --skip usb_roundtrip --test-threads=1
 ```
 
 The WebView2 test checks language, provider selection, the control switch and Drive consent reset. The native Win32 test opens a small non-activating fixture with two fields and a button. It verifies a Turkish replacement and a button invocation, password rejection, cancellation, one-use approval, the ring and a changed label. Its test build refuses to select a window outside the test process. Keep input idle briefly while it runs. Mouse batch construction and virtual desktop coordinate mapping are tested separately. Actual global mouse dispatch requires a supervised manual test.
 
 The implementation follows Microsoft's [UI Automation threading guidance](https://learn.microsoft.com/en-us/windows/win32/winauto/uiauto-threading) and checks the result of [SendInput](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-sendinput). It does not elevate privileges or bypass Windows integrity restrictions.
+
+## Reviewed tasks
+
+[The Nose task flow](nose.md) adds a separate window-scoped loop. The user starts it manually. Local rules or a selected local model may propose one operation at a time. The app checks each proposal, requests approval and observes the new control tree. No model result can grant permission.
