@@ -1,4 +1,5 @@
 use clap::{Parser, Subcommand};
+mod mcp;
 mod offline;
 use nosedive_core::{NOTICE, doctor};
 use std::{error::Error, fs::OpenOptions, io::Write, path::PathBuf};
@@ -12,6 +13,12 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Action {
+    /// Serve local, preview-only MCP tools on stdin and stdout.
+    Mcp {
+        /// Expose discovery and bounded batch previews instead of individual tools.
+        #[arg(long)]
+        compact: bool,
+    },
     /// Preview commands offline without sending input.
     Run(offline::Run),
     /// List zero-based displays and scaling, without capturing pixels.
@@ -35,6 +42,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     let cli = Cli::parse();
     eprintln!("{NOTICE}\n");
     match cli.command {
+        Action::Mcp { compact } => mcp::serve(compact)?,
         Action::Run(options) => offline::run(options)?,
         Action::Displays => {
             for (i, (w, h, scale)) in nosedive_capture::displays()?.into_iter().enumerate() {

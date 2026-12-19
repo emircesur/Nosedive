@@ -1,4 +1,5 @@
 //! Streaming planner boundary and privacy-preserving timing records.
+pub mod plans;
 use nosedive_core::{
     command::{Command, Lines, Message, Result},
     instant::InstantCommands,
