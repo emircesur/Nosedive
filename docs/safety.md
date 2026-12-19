@@ -11,4 +11,6 @@ The CLI runs a local demonstration and previews command lines. No operating syst
 
 Press Ctrl+C to interrupt the CLI. A global double-Escape stop, user takeover, OS secure-field detection and focus revalidation are prerequisites for general device control. Never rely on this release for unattended work.
 
+The desktop stop button and double Escape work while the window is focused. They end recording or discard a pending response. A request that reached a provider can still incur usage. Model replies are displayed as text. In plan mode, the parser validates the entire batch before preview and halts on the first review or denial. The Windows companion draws its own transparent, click-through window. It never moves the system pointer.
+
 Read the [risk notice](../DISCLAIMER.md).

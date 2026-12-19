@@ -4,7 +4,15 @@
 > **Use at your own risk. By using Nosedive you accept the [risk and liability notice](DISCLAIMER.md).**
 > You are responsible for the instructions you give, the permissions you grant and the consequences of running the software. Nosedive is provided **as is, without warranty**. To the fullest extent permitted by applicable law, the authors, contributors and copyright holders accept **no liability** for claims, losses or damages arising from its use. If you do not agree, do not use it.
 
-**Talk, it clicks.** An open-source Rust desktop assistant in development.
+An open-source desktop assistant built with Rust. This preview accepts English and Turkish commands and checks what they would do. **It cannot send real clicks or keystrokes.**
+
+## Desktop preview
+
+On Windows, open `nosedive-desktop.exe` with `nosedive.exe` beside it. Review the notice and try **Scroll down** or **Guide**. The companion moves beside the pointer during pending requests. **Connections → Voice & motion** lets you reduce motion or opt in to a locally installed Whisper server. Hold Ctrl+Space while focused for voice input. Press Escape twice to discard pending results.
+
+**Connections** provides browser sign-in for eligible ChatGPT plans, separate API key access for Claude, DeepSeek and Xiaomi MiMo, and region-specific MiMo Token Plan access. Use the official Claude Code client for subscription login and attach Nosedive via MCP. In **Model**, enable **Preview plan** to check proposed commands against a synthetic form. Only the explicitly selected cloud route sends a prompt. See [setup, billing and privacy](docs/connections.md).
+
+Two stdio MCP profiles are available. Run `nosedive mcp` for five individual tools or `nosedive mcp --compact` for search and batch preview. Both use synthetic data only.
 
 ## Try it locally
 
@@ -42,8 +50,24 @@ cargo deny check
 
 Install the last tool separately with `cargo install --locked cargo-deny`. Desktop CI targets Windows, macOS and Linux.
 
+The Tauri app has its own lockfiles and is tested separately from CLI CI. On Windows use Node 24, Rust with MSVC and WebView2. Build the frontend before the Rust executable.
+
+```sh
+npm ci --prefix apps/desktop
+npm --prefix apps/desktop test
+npm --prefix apps/desktop run build
+cargo test --release --locked --manifest-path apps/desktop/src-tauri/Cargo.toml
+cargo build --release --locked --manifest-path apps/desktop/src-tauri/Cargo.toml
+```
+
+The resulting GUI lives under `apps/desktop/src-tauri/target/release`. Build the workspace above and copy the CLI alongside the GUI before configuring MCP.
+
+To run the Windows WebView2 integration test after building the frontend, use `cargo test --release --locked --manifest-path apps/desktop/src-tauri/Cargo.toml smoke::hidden_webview -- --ignored`. This test runs in an isolated profile with cloud handlers omitted. It checks the initial opt-in, a Turkish command through Rust, API selection and the default compact MCP checkbox.
+
 ## Progress
 
-M1 includes desktop diagnostics, the [source review](docs/research.md), streaming parser, English and Turkish shortcuts, safety review, local capture, offline demo, timing records, replay and a measured fixture. Desktop control, speech, remote nodes and Android are planned. No speed or parity claim has been established.
+M1 includes desktop diagnostics, the [source review](docs/research.md), streaming parser, shortcuts, safety review, local capture, offline demo, timing records and replay. The Windows preview also includes early features from M3–M5. Drive, Background, live accessibility, global stop, remote nodes and Android remain under development. This build has no installer or code signature.
+
+See [shared workload measurements](BENCHMARKS.md) for Freefall and OpenDive results, failed trials and reproduction commands. The two updated tasks were retested separately. These results cover fixtures only.
 
 See the [design decisions](docs/adr), [credits](THIRD_PARTY_NOTICES.md) and [MIT license](LICENSE).

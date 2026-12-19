@@ -1,0 +1,15 @@
+export function samples16(input: Float32Array): number[] {
+  if (input.length < 1600 || input.length > 480000) throw Error("duration");
+  return Array.from(input, (f) =>
+    Math.round(Math.min(1, Math.max(-1, f)) * 32767),
+  );
+}
+export function doubleEscape(previous: number, now: number) {
+  return previous >= 0 && now - previous >= 0 && now - previous <= 1000;
+}
+export function speechAllowed(source: string, consent: boolean) {
+  return consent && source !== "chat";
+}
+export function tick(t: number) {
+  return 7 * Math.exp(-4 * t) * Math.sin(20 * t) + 1.5 * Math.sin(t * 7);
+}

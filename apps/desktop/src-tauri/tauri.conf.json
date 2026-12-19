@@ -1,0 +1,11 @@
+{
+  "productName":"Nosedive",
+  "version":"0.1.0",
+  "identifier":"dev.nosedive.desktop",
+  "build":{"frontendDist":"../dist"},
+  "app":{
+    "windows":[{"title":"Nosedive","width":506,"height":365,"center":true,"resizable":false,"transparent":true,"decorations":false,"alwaysOnTop":true,"shadow":false}],
+    "security":{"csp":"default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; connect-src ipc: http://ipc.localhost; object-src 'none'; base-uri 'none'"}
+  },
+  "bundle":{"active":false,"icon":["icons/icon.ico","icons/icon.png"]}
+}

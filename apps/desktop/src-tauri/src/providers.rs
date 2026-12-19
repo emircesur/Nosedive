@@ -1,0 +1,330 @@
+//! Explicit, session-only API destinations. No custom URLs, hidden retries or billing fallback.
+use serde_json::{Value, json};
+use std::{
+    io::{BufRead, BufReader, Read},
+    sync::Mutex,
+};
+use tauri::ipc::Channel;
+
+type Result<T> = std::result::Result<T, &'static str>;
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+enum Vendor {
+    Claude,
+    DeepSeek,
+    MiMo,
+    Plan,
+}
+#[derive(Clone)]
+struct Connection {
+    vendor: Vendor,
+    endpoint: &'static str,
+    key: String,
+    model: String,
+}
+#[derive(Default)]
+pub struct Keys(Mutex<Option<Connection>>);
+
+fn destination(id: &str) -> Result<(Vendor, &'static str)> {
+    Ok(match id {
+        "anthropic" => (Vendor::Claude, "https://api.anthropic.com/v1/messages"),
+        "deepseek" => (
+            Vendor::DeepSeek,
+            "https://api.deepseek.com/chat/completions",
+        ),
+        "mimo" => (
+            Vendor::MiMo,
+            "https://api.xiaomimimo.com/v1/chat/completions",
+        ),
+        "mimo-ams" => (
+            Vendor::Plan,
+            "https://token-plan-ams.xiaomimimo.com/v1/chat/completions",
+        ),
+        "mimo-sgp" => (
+            Vendor::Plan,
+            "https://token-plan-sgp.xiaomimimo.com/v1/chat/completions",
+        ),
+        "mimo-cn" => (
+            Vendor::Plan,
+            "https://token-plan-cn.xiaomimimo.com/v1/chat/completions",
+        ),
+        _ => return Err("destination"),
+    })
+}
+
+impl Connection {
+    fn new(id: &str, model: String, key: String) -> Result<Self> {
+        let (vendor, endpoint) = destination(id)?;
+        let prefix = match vendor {
+            Vendor::Claude => "claude-",
+            Vendor::DeepSeek => "deepseek-",
+            _ => "mimo-",
+        };
+        if !model.starts_with(prefix)
+            || model.len() <= prefix.len()
+            || model.len() > 96
+            || !model
+                .bytes()
+                .all(|c| c.is_ascii_alphanumeric() || b"._-".contains(&c))
+        {
+            return Err("model");
+        }
+        let valid = match vendor {
+            Vendor::Plan => key.starts_with("tp-") || key.starts_with("ttp-"),
+            Vendor::Claude => key.starts_with("sk-ant-api"),
+            _ => key.starts_with("sk-") && !key.starts_with("sk-ant-"),
+        };
+        if !valid || !(12..=1024).contains(&key.len()) || !key.bytes().all(|b| b.is_ascii_graphic())
+        {
+            return Err("key");
+        }
+        Ok(Self {
+            vendor,
+            endpoint,
+            key,
+            model,
+        })
+    }
+    fn payload(&self, text: &str, system: &str) -> Value {
+        if self.vendor == Vendor::Claude {
+            return json!({"model":self.model,"max_tokens":2048,"stream":true,"system":system,
+                "messages":[{"role":"user","content":text}]});
+        }
+        let mut payload = json!({"model":self.model,"stream":true,
+            "messages":[{"role":"system","content":system},{"role":"user","content":text}]});
+        if self.vendor == Vendor::DeepSeek {
+            payload["max_tokens"] = json!(2048);
+            payload["thinking"] = json!({"type":"disabled"});
+        } else {
+            payload["max_completion_tokens"] = json!(4096);
+        }
+        payload
+    }
+
+    fn request(
+        &self,
+        text: &str,
+        instructions: &str,
+        progress: Option<&Channel<String>>,
+    ) -> Result<String> {
+        let request = crate::chat::http().post(self.endpoint);
+        let request = if self.vendor == Vendor::Claude {
+            request
+                .header("x-api-key", &self.key)
+                .header("anthropic-version", "2026-10-21")
+        } else {
+            request.header("Authorization", format!("Bearer {}", self.key))
+        };
+        let mut res = request
+            .send_json(self.payload(text, instructions))
+            .map_err(|e| match e {
+                ureq::Error::StatusCode(401 | 403) => "access",
+                ureq::Error::StatusCode(429 | 402) => "quota",
+                ureq::Error::StatusCode(400 | 404) => "model",
+                _ => "request",
+            })?;
+        if !res.status().is_success() {
+            return Err("request");
+        }
+        decode(res.body_mut().as_reader(), self.vendor, |delta| {
+            if let Some(channel) = progress {
+                channel.send(delta.to_owned()).map_err(|_| "cancel")?
+            }
+            Ok(())
+        })
+    }
+}
+
+fn decode(
+    input: impl Read,
+    vendor: Vendor,
+    mut emit: impl FnMut(&str) -> Result<()>,
+) -> Result<String> {
+    let mut output = String::new();
+    let mut stopped = false;
+    for line in BufReader::new(input.take(2 * 1024 * 1024)).lines() {
+        let line = line.map_err(|_| "stream")?;
+        let Some(raw) = line.strip_prefix("data:") else {
+            continue;
+        };
+        let data = raw.trim();
+        if data == "[DONE]" && vendor != Vendor::Claude {
+            break;
+        }
+        let value: Value = serde_json::from_str(data).map_err(|_| "stream")?;
+        if !value["error"].is_null() {
+            return Err("request");
+        }
+        let delta = if vendor == Vendor::Claude {
+            match value["type"].as_str() {
+                Some("content_block_delta") if value["delta"]["type"] == "text_delta" => {
+                    value["delta"]["text"].as_str()
+                }
+                Some("message_delta") => {
+                    stopped = matches!(
+                        value["delta"]["stop_reason"].as_str(),
+                        Some("end_turn" | "stop_sequence")
+                    );
+                    None
+                }
+                Some("message_stop") => break,
+                Some("error") => return Err("request"),
+                _ => None,
+            }
+        } else {
+            let item = &value["choices"][0];
+            if let Some(reason) = item["finish_reason"].as_str() {
+                if reason != "stop" {
+                    return Err("incomplete");
+                }
+                stopped = true;
+            }
+            item["delta"]["content"].as_str()
+        };
+        if let Some(chunk) = delta.filter(|s| !s.is_empty()) {
+            if output.len() + chunk.len() > 16384 {
+                return Err("size");
+            }
+            output.push_str(chunk);
+            emit(chunk)?;
+        }
+    }
+    if !stopped || output.trim().is_empty() {
+        return Err("incomplete");
+    }
+    Ok(output)
+}
+
+#[tauri::command]
+pub fn use_key(
+    keys: tauri::State<'_, Keys>,
+    provider: String,
+    model: String,
+    key: String,
+) -> Result<()> {
+    let current = Connection::new(&provider, model, key)?;
+    *keys.0.lock().map_err(|_| "busy")? = Some(current);
+    Ok(())
+}
+
+#[tauri::command]
+pub fn forget_key(keys: tauri::State<'_, Keys>) -> Result<()> {
+    *keys.0.lock().map_err(|_| "busy")? = None;
+    Ok(())
+}
+
+pub fn instructions(plan: bool) -> String {
+    if plan {
+        format!(
+            "Propose a dry-run for the synthetic fixture. Return only 1-8 literal Nosedive commands, one per line. No code fences. Use these examples as syntax. If unsure output inspect.\n{}",
+            nosedive_brain::plans::search("*")
+        )
+    } else {
+        "You are Nosedive in preview mode. Offer concise guidance in the user's language. You cannot see their screen or perform actions. Never claim execution.".into()
+    }
+}
+
+pub fn finish(answer: String, plan: bool) -> Result<Value> {
+    if plan {
+        let steps = nosedive_brain::plans::preview(&answer).map_err(|_| "plan")?;
+        Ok(json!({"steps":steps,"executed":false}))
+    } else {
+        Ok(json!({"answer":answer}))
+    }
+}
+
+#[tauri::command]
+pub async fn api_ask(
+    keys: tauri::State<'_, Keys>,
+    provider: String,
+    model: String,
+    text: String,
+    plan: bool,
+    progress: Channel<String>,
+) -> Result<Value> {
+    if text.trim().is_empty() || text.len() > 4096 {
+        return Err("size");
+    }
+    let current = keys.0.lock().map_err(|_| "busy")?.clone().ok_or("key")?;
+    if destination(&provider)?.1 != current.endpoint || current.model != model {
+        return Err("destination");
+    }
+    tauri::async_runtime::spawn_blocking(move || {
+        let answer = current.request(&text, &instructions(plan), (!plan).then_some(&progress))?;
+        finish(answer, plan)
+    })
+    .await
+    .map_err(|_| "worker")?
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn routes_are_fixed_and_billing_is_separate() {
+        for (id, host) in [
+            ("mimo-cn", "token-plan-cn"),
+            ("mimo-ams", "token-plan-ams"),
+            ("mimo-sgp", "token-plan-sgp"),
+        ] {
+            let plan = Connection::new(id, "mimo-v2.6-pro".into(), "ttp-test-only-example".into())
+                .unwrap();
+            assert!(plan.endpoint.starts_with(&format!("https://{host}.")));
+            assert!(Connection::new(id, plan.model, "sk-example-for-tests".into()).is_err());
+            assert!(Connection::new(id, "mimo-test".into(), "tp-one\r\ntwo1234".into()).is_err());
+        }
+        assert!(Connection::new("mimo", "mimo-v2.6-pro".into(), "tp-test-example".into()).is_err());
+        assert!(
+            Connection::new(
+                "anthropic",
+                "claude-sonnet-5".into(),
+                "sk-ant-oat-example".into()
+            )
+            .is_err()
+        );
+        assert!(destination("https://example.com").is_err());
+    }
+    #[test]
+    fn payloads_isolate_keys_and_roles() {
+        for (id, m, k) in [
+            ("deepseek", "deepseek-flash", "sk-example-only"),
+            ("anthropic", "claude-sonnet-5", "sk-ant-api-example"),
+            ("mimo", "mimo-v2.6-flash", "sk-example-only"),
+        ] {
+            let c = Connection::new(id, m.to_owned(), k.to_owned()).unwrap();
+            let body = c.payload("hello", "instructions");
+            assert_eq!(body["model"], m);
+            assert!(!body.to_string().contains(k));
+            assert_eq!(
+                body["messages"].as_array().unwrap().last().unwrap()["content"],
+                "hello"
+            );
+        }
+    }
+    #[test]
+    fn stream_rejects_truncation_and_never_forwards_private_blocks() {
+        let start = "data: {\"choices\":[{\"delta\":{\"content\":\"Hi\",\"reasoning_content\":\"hidden\"}}]}\n";
+        assert!(decode(start.as_bytes(), Vendor::DeepSeek, |_| Ok(())).is_err());
+        let end = "data: {\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}]}\ndata: [DONE]\n";
+        let mut chunks = String::new();
+        let result = decode(format!("{start}{end}").as_bytes(), Vendor::Plan, |s| {
+            chunks.push_str(s);
+            Ok(())
+        })
+        .unwrap();
+        assert_eq!(result, "Hi");
+        assert_eq!(chunks, "Hi");
+        let raw = "data: {\"type\":\"content_block_delta\",\"delta\":{\"type\":\"text_delta\",\"text\":\"ok\"}}\ndata: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"end_turn\"}}\ndata: {\"type\":\"message_stop\"}\n";
+        assert_eq!(
+            decode(raw.as_bytes(), Vendor::Claude, |_| Ok(())).unwrap(),
+            "ok"
+        );
+    }
+    #[test]
+    fn a_model_cannot_bypass_local_review() {
+        assert!(finish("exec('bad')".into(), true).is_err());
+        let result = finish("type #4 example\nclick #2".into(), true).unwrap();
+        assert_eq!(result["steps"][0]["decision"], "deny");
+        assert_eq!(result["steps"].as_array().unwrap().len(), 1);
+    }
+}

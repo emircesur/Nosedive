@@ -7,7 +7,15 @@
 | Display or window capture | Temporary pixel buffers and at most three reduced JPEGs | None |
 | Optional log | Step index, verb, gate result and relative nanosecond clocks | None |
 | Bench and replay | Local fixtures and timing records | None |
+| Standard or compact MCP | Synthetic elements and redacted decisions via stdio | No Nosedive listener. The host may share tool output with its provider |
+| Desktop voice | In-memory WAV on release | Local whisper-server on port 8178 only |
+| Windows companion | Cursor position while pending | None |
+| ChatGPT sign-in | Random app host ID, registered client ID and account subject hash on disk, access token in memory | Browser authorization, loopback callback, token exchange, public keys and model list |
+| Model prompt | Submitted text, system instructions, model ID and optional synthetic plan examples | Selected service only, using its session token or API key |
+| Optional vision benchmark | Synthetic images and goals | Local Ollama server on the explicitly supplied port |
 
-The application has no telemetry or external provider connection. Build tooling can download dependencies and advisory databases. Do not put secrets in shell arguments or terminal history. Screen capture is disabled by default. Capture does not run OCR, read accessibility field values or save images. Visible sensitive information can still appear in raw pixels. Close it before capture. A display selection is explicit permission for that local preview alone. There is no implied provider consent.
+There is no telemetry. Build tooling can download dependencies and advisory databases. Do not put secrets in shell arguments or terminal history. Screen capture is disabled by default. Capture does not run OCR, read accessibility field values or save images. Visible sensitive information can still appear in raw pixels. Close it before capture. A display selection is explicit permission for that local preview alone. There is no implied provider consent.
 
-Remove reports and logs you created to delete persisted session data. The program has no background retention service.
+The desktop saves the display language and notice acceptance in the webview. Signing out clears the ChatGPT token in memory. The non-secret client registration, account binding and host ID remain in the local app data directory for dev.nosedive.desktop. Close the application and remove that directory and the app's webview profile to reset local settings. Remove reports and logs you created separately. The system browser and providers have their own retention policies.
+
+API keys are entered in a masked field and passed to Rust. Nosedive does not save them to disk. Clearing the field or removing a key does not erase clipboard history or revoke a request already sent. Use only local services you trust. A process listening on the configured loopback port can read submitted audio or synthetic test images.

@@ -1,0 +1,32 @@
+[workspace]
+
+[package]
+name = "nosedive-desktop"
+edition = "2024"
+version = "0.1.0"
+license = "MIT"
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[features]
+default = ["custom-protocol"]
+custom-protocol = ["tauri/custom-protocol"]
+
+[dependencies]
+tauri = { version = "2", features = [] }
+serde_json = "1.0.157"
+nosedive-core = { path = "../../../crates/nosedive-core" }
+nosedive-brain = { path = "../../../crates/nosedive-brain" }
+nosedive-safety = { path = "../../../crates/nosedive-safety" }
+ureq = { version = "3.6", default-features = false, features = ["json","native-tls"] }
+url = "2.5"
+uuid = { version = "1", features = ["v4"] }
+sha2 = "0.11"
+base64 = "0.23"
+webbrowser = { version = "1.2", features = ["hardened"] }
+jsonwebtoken = { version = "12", default-features = false, features = ["rust_crypto"] }
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61.2", features = ["Win32_Foundation","Win32_Graphics_Gdi","Win32_UI_WindowsAndMessaging"] }
+tiny-skia = "0.12.0"
