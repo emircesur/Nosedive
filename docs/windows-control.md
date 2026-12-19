@@ -38,3 +38,13 @@ The implementation follows Microsoft's [UI Automation threading guidance](https:
 ## Reviewed tasks
 
 [The Nose task flow](nose.md) adds a separate window-scoped loop. The user starts it manually. Local rules or a selected local model may propose one operation at a time. The app checks each proposal, requests approval and observes the new control tree. No model result can grant permission.
+
+Use `>` between actions and `|` to request a new window selection. A terminal `check Continue` waits for a unique matching button in the selected window on two observations separated by 140 ms. This reads the accessible button name. It cannot prove that a file was saved, confirm a field's contents or inspect a picture of a button. Verify consequential results yourself.
+
+To record the two disposable forms locally, build the frontend, then run the following on an idle Windows desktop.
+
+```sh
+cargo test --manifest-path apps/desktop/src-tauri/Cargo.toml --release --locked record_dive -- --ignored --test-threads=1
+```
+
+The test supplies one-use approvals for the test forms and writes their bitmaps and an event log under `apps/desktop/src-tauri/target/dive-fixture`. No full desktop image is recorded.

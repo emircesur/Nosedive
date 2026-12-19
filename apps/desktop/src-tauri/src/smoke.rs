@@ -2,6 +2,16 @@
 use super::*;
 use tauri::{WebviewUrl, WebviewWindowBuilder};
 
+struct TestHome(std::path::PathBuf);
+#[tauri::command]
+fn profile(
+    home: tauri::State<'_, TestHome>,
+    role: String,
+    name: String,
+    save: Option<String>,
+) -> Result<String, &'static str> {
+    nose::file(&home.0, &role, &name, save)
+}
 #[tauri::command]
 fn report(app: tauri::AppHandle, stage: String) {
     eprintln!("WebView2 check: {stage}");
@@ -26,6 +36,8 @@ window.addEventListener("DOMContentLoaded", async ()=>{
     if(document.documentElement.lang!=="tr")await click("header .lang");
     await click(".notice input");
     await click(".notice .primary:enabled");
+    await until(".room .mascot.nose");
+    await click(".dock button:first-child");
     await click(".examples button");
     await until("main.result");
     const response=get("section.result p").innerText;
@@ -59,12 +71,33 @@ window.addEventListener("DOMContentLoaded", async ()=>{
     await click("header .icon");
     await until(".composer");
     await click(".dock button:nth-child(2)");
-    await until(".mascot.sage");
-    await until(".mascot.echo");
-    await click(".people .faces button:nth-child(4)");
-    await until(".room .mascot.poppy");
-    await click(".people .faces button:nth-child(5)");
+    await until(".room .mascot.nose");
+    if (document.querySelectorAll(".people .faces button").length !==1) throw Error("unexpected team");
+    await click(".people .addBot");
+    await click(".pickTeam button:nth-child(5)");
     await until(".room .mascot.echo");
+    await click(".addBot");
+    await click(".createTabs button:nth-child(2)");
+    const bot=await until(".teamForm input");
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,"value").set.call(bot,"Mavi");
+    bot.dispatchEvent(new Event("input",{bubbles:true}));
+    if(get(".teamForm select"))throw Error("unexpected persona selector");
+    const purpose=await until(".teamForm textarea");
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,"value").set.call(purpose,"Toplantı notlarını özetle.");
+    purpose.dispatchEvent(new Event("input",{bubbles:true}));
+    await click(".teamForm .primary:enabled");
+    await until(".room .mascot.custom");
+    const file=name=>window.__TAURI_INTERNALS__.invoke("profile",{role:localStorage.role,name,save:null});
+    if((await file("heart.md"))!=="Toplantı notlarını özetle."||(await file("memory.md"))!=="")throw Error("bot purpose not saved");
+    await click(".scheduleLink");
+    await click(".newJob");
+    await until(".agenda input[type=datetime-local]");
+    await click(".sheet .dismiss");
+    await click(".people .faces button:nth-child(2)");
+    await click(".toggleScene");
+    if(get(".habitat"))throw Error("scenery still visible");
+    await click(".toggleScene");
+    await until(".habitat");
     await click(".details .decisionLink");
     await until("select[aria-label=Decision]");
     await click(".sheet .dismiss");
@@ -73,7 +106,9 @@ window.addEventListener("DOMContentLoaded", async ()=>{
     await click(".tabs button:nth-child(4)");
     const options=await until(".soundSettings");
     if(options.querySelectorAll("select").length<3)throw Error("missing speech options");
-  }catch(e){stage=e.message}
+    await window.__TAURI_INTERNALS__.invoke("edge_pet",{visible:true});
+    return;
+  }catch(e){stage=String(e.message||e)}
   await window.__TAURI_INTERNALS__.invoke("report",{stage});
 });
 "#;
@@ -89,12 +124,16 @@ fn hidden_webview() {
         .invoke_handler(tauri::generate_handler![
             preview,
             report,
+            profile,
+            pet::edge_pet,
             control::supports_live
         ])
         .setup(|app| {
             let data =
                 std::env::temp_dir().join(format!("nosedive-smoke-{}", uuid::Uuid::new_v4()));
             std::fs::create_dir_all(&data)?;
+            use tauri::Manager;
+            app.manage(TestHome(data.clone()));
             WebviewWindowBuilder::new(app, "main", WebviewUrl::default())
                 .inner_size(544., 558.)
                 .visible(false)

@@ -80,12 +80,12 @@ public final class MainActivity extends Activity {
     }
     private final class Mobile {
         @JavascriptInterface public String profile(String role,String name,String save){
-            if(!role.matches("dash|pip|sage|poppy|echo")||!name.matches("(heart|memory)\\.md"))return null;
+            if(!role.matches("nose|dash|pip|sage|poppy|echo|bot-[0-9a-f]{32}")||!name.matches("(heart|memory)\\.md"))return null;
             File folder=new File(getFilesDir(),"nose/"+role);
             File path=new File(folder,name);
             if(!folder.isDirectory()&&!folder.mkdirs())return null;
             try{
-                if(!path.exists()&&save==null)save=name.equals("memory.md")?"":("I am "+role+", a Nose assistant. "+("pip".equals(role)?"Be concise.":"sage".equals(role)?"Teach step by step.":"echo".equals(role)?"Make a prioritized plan.":"poppy".equals(role)?"Brainstorm imaginative ideas.":"Be warm and practical."));
+                if(!path.exists()&&save==null)save=name.equals("memory.md")?"":(role.startsWith("bot-")?"Follow my selected style and personal preferences.":"I am "+role+", a Nose assistant. "+("pip".equals(role)?"Be concise.":"sage".equals(role)?"Teach step by step.":"echo".equals(role)?"Make a prioritized plan.":"poppy".equals(role)?"Brainstorm imaginative ideas.":"Be warm and practical."));
                 if(save!=null){
                     byte[] bytes=save.getBytes(StandardCharsets.UTF_8);
                     if(bytes.length>4096)return null;
@@ -108,16 +108,25 @@ public final class MainActivity extends Activity {
                     switch(action){
                         case "device":
                             String op=data.optString("op");
+                            String text=data.optString("body").trim();
+                            boolean content=Arrays.asList("maps","share","web","event").contains(op);
+                            if(content&&(text.isEmpty()||text.length()>2000)){emit("deviceError",false);return;}
                             Intent intent;
                             if("wifi".equals(op))intent=new Intent(android.provider.Settings.ACTION_WIFI_SETTINGS);
                             else if("sound".equals(op))intent=new Intent(android.provider.Settings.ACTION_SOUND_SETTINGS);
                             else if("calendar".equals(op))intent=new Intent(Intent.ACTION_VIEW,android.provider.CalendarContract.CONTENT_URI.buildUpon().appendPath("time").appendPath(Long.toString(System.currentTimeMillis())).build());
+                            else if("maps".equals(op))intent=new Intent(Intent.ACTION_VIEW,android.net.Uri.parse("geo:0,0?q="+android.net.Uri.encode(text)));
+                            else if("web".equals(op))intent=new Intent(Intent.ACTION_WEB_SEARCH).putExtra(android.app.SearchManager.QUERY,text);
+                            else if("share".equals(op))intent=Intent.createChooser(new Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT,text),null);
+                            else if("event".equals(op))intent=new Intent(Intent.ACTION_INSERT,android.provider.CalendarContract.Events.CONTENT_URI).putExtra(android.provider.CalendarContract.Events.TITLE,text);
                             else return;
+                            String[] labels="tr".equals(data.optString("lang"))?new String[]{"Wi-Fi ayarlarını aç","Ses ayarlarını aç","Takvimi aç","Haritada ara","Web’de ara","Paylaşım menüsünü aç","Etkinlik taslağı oluştur"}:new String[]{"Open Wi-Fi settings","Open sound settings","Open calendar","Search maps","Search the web","Open share menu","Draft an event"};
+                            int index=Arrays.asList("wifi","sound","calendar","maps","web","share","event").indexOf(op);
                             new android.app.AlertDialog.Builder(MainActivity.this)
-                                .setTitle("Nose · Android").setMessage(op)
+                                .setTitle("Nose · Android").setMessage(labels[index]+(content?"\n\n"+text:""))
                                 .setNegativeButton(android.R.string.cancel,null)
                                 .setPositiveButton(android.R.string.ok,(dialog,which)->{
-                                    try{startActivity(intent);}catch(android.content.ActivityNotFoundException ex){emit("deviceError",false);}
+                                    try{startActivity(intent);}catch(android.content.ActivityNotFoundException|SecurityException ex){emit("deviceError",false);}
                                 }).show();
                             break;
                         case "chat": case "pair": case "preview": case "disconnect": io.execute(()->bridge(action,data));break;

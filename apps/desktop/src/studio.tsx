@@ -1,3 +1,6 @@
+import { AddBot, Agenda, useJobs } from "./team";
+import { template } from "./characters";
+import { Image as Landscape, CalendarClock } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import {
   ArrowUp,
@@ -34,6 +37,7 @@ export type Entry = {
     | "review"
     | "observing"
     | "error"
+    | "verified"
     | "ended"
     | "chat"
     | "preview"
@@ -44,6 +48,7 @@ export type Entry = {
   time: number;
 };
 const events = {
+  verified: ["Düğme doğrulandı", "Button verified"],
   review: ["Adım onaya sunuldu", "Step proposed"],
   observing: ["Adım iletildi", "Step submitted"],
   error: ["İşlem durdu", "Action stopped"],
@@ -85,6 +90,7 @@ function Sheet({
 }
 
 type Props = {
+  autoAgenda: boolean;
   audio: Sound;
   reduced: boolean;
   voice: boolean;
@@ -107,6 +113,7 @@ type Props = {
   task: (s: string) => void;
 };
 export function Studio({
+  autoAgenda,
   audio,
   reduced,
   voice,
@@ -129,7 +136,11 @@ export function Studio({
   task,
 }: Props) {
   const { tr: t, role } = audio;
-  const [sheet, open] = useState(""),
+  const [scene, showScene] = useState(localStorage.hideScene !== "1");
+  const [pet, petMode] = useState(localStorage.edgePet === "1");
+  const { ready } = useJobs();
+  const dueHere = ready.filter((j) => j.role === role).length;
+  const [sheet, open] = useState(autoAgenda ? "agenda" : ""),
     [expand, setExpand] = useState(false);
   const scroll = useRef<HTMLDivElement>(null);
   const name = names[role];
@@ -204,6 +215,19 @@ export function Studio({
           </span>
           <ChevronRight />
         </button>
+        <label className="petChoice">
+          <input
+            type="checkbox"
+            checked={pet}
+            onChange={(e) => {
+              localStorage.edgePet = e.target.checked ? "1" : "0";
+              petMode(e.target.checked);
+            }}
+          />
+          {t
+            ? "Görevde ekran kenarında göster"
+            : "Show at screen edge during tasks"}
+        </label>
         <div className="separator" />
         <h2>
           {t ? "Görevler" : "Tasks"}
@@ -216,6 +240,14 @@ export function Studio({
           </button>
         </h2>
         <div className="recipes">
+          <button className="scheduleLink" onClick={() => open("agenda")}>
+            <CalendarClock />
+            <span>
+              {t ? "Zamanlama" : "Schedule"}
+              {dueHere ? " · " + dueHere : ""}
+            </span>
+            <ChevronRight />
+          </button>
           {saved.length ? (
             saved.map((s) => (
               <button key={s} title={s} onClick={() => task(s)}>
@@ -258,9 +290,22 @@ export function Studio({
     );
   }
   return (
-    <div className={"studio theme-" + role + (expand ? " focusMode" : "")}>
+    <div
+      className={
+        "studio theme-" + template(role) + (expand ? " focusMode" : "")
+      }
+    >
       <div className="people">
-        <h2>{t ? "Nose ekibim" : "My Nose team"}</h2>
+        <h2>
+          {t ? "Nose ekibim" : "My Nose team"}
+          <button
+            className="icon addBot"
+            aria-label={t ? "Bot ekle" : "Add bot"}
+            onClick={() => open("add")}
+          >
+            <Plus size={18} />
+          </button>
+        </h2>
         <Faces tr={t} role={role} choose={choose} />
       </div>
       <div className="room">
@@ -271,6 +316,18 @@ export function Studio({
             <ChevronDown size={16} />
           </button>
           <div className="fill" />
+          <button
+            className="icon toggleScene"
+            aria-pressed={scene}
+            title={t ? "Manzarayı göster veya gizle" : "Toggle scenery"}
+            aria-label={t ? "Manzara" : "Scenery"}
+            onClick={() => {
+              localStorage.hideScene = scene ? "1" : "0";
+              showScene(!scene);
+            }}
+          >
+            <Landscape size={18} />
+          </button>
           <button
             className="icon"
             aria-label={t ? "Canlı konuşma" : "Live voice"}
@@ -303,11 +360,13 @@ export function Studio({
         <div className="transcript" ref={scroll} key={role}>
           {empty ? (
             <div className="intro">
-              <Habitat
-                role={role}
-                tr={t}
-                state={audio.talk ? "talking" : "idle"}
-              />
+              {scene && (
+                <Habitat
+                  role={role}
+                  tr={t}
+                  state={audio.talk ? "talking" : "idle"}
+                />
+              )}
               <h1>
                 {t ? "Merhaba, ben " : "Hi, I’m "}
                 {name}.
@@ -438,9 +497,28 @@ export function Studio({
       <div className="details">{controls()}</div>
       {sheet && (
         <Sheet tr={t} close={close}>
-          {sheet === "people" ? (
+          {sheet === "add" ? (
+            <AddBot
+              tr={t}
+              add={(id) => {
+                choose(id);
+                close();
+              }}
+            />
+          ) : sheet === "agenda" ? (
+            <Agenda role={role} tr={t} start={task} />
+          ) : sheet === "people" ? (
             <div className="peoplePop">
-              <h2>{t ? "Nose seç" : "Choose a Nose"}</h2>
+              <h2>
+                {t ? "Nose seç" : "Choose a Nose"}
+                <button
+                  className="icon"
+                  aria-label={t ? "Bot ekle" : "Add bot"}
+                  onClick={() => open("add")}
+                >
+                  <Plus size={18} />
+                </button>
+              </h2>
               <Faces
                 role={role}
                 tr={t}

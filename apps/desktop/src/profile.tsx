@@ -1,4 +1,4 @@
-import { styleFor } from "./characters";
+import { styleFor, names, template } from "./characters";
 import { useState, useEffect } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { Avatar, type Role } from "./wave";
@@ -21,7 +21,11 @@ export async function context(
   const style = styleFor[role];
   const prelude =
     "You are " +
-    role +
+    (local
+      ? names[role]
+      : role.startsWith("bot-") || role === "nose"
+        ? "Nose"
+        : template(role)) +
     ", a Nose companion. " +
     style +
     " You are chatting. Never claim to have performed actions. ";
@@ -112,7 +116,7 @@ export function Editor({
           <ChevronLeft />
         </button>
         <Avatar role={role} />
-        <h1 style={{ textTransform: "capitalize" }}>{role}</h1>
+        <h1 style={{ textTransform: "capitalize" }}>{names[role]}</h1>
       </div>
       <div className="tabs">
         {["heart.md", "memory.md"].map((f) => (

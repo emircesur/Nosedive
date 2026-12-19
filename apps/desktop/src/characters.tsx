@@ -1,23 +1,150 @@
 import { memo, useId } from "react";
 import "./characters.css";
 
-export const roles = ["dash", "pip", "sage", "poppy", "echo"] as const;
-export type Role = (typeof roles)[number];
-export const names = {
+const presets = ["dash", "pip", "sage", "poppy", "echo"] as const;
+export type Preset = (typeof presets)[number];
+export type Role = Preset | "nose" | `bot-${string}`;
+export const roles: Role[] = ["nose", ...presets];
+export function team() {
+  const ids = (localStorage.noseRoster || "").split(",");
+  return roles.filter(
+    (id) =>
+      id === "nose" ||
+      ids.includes(id) ||
+      localStorage.role === id ||
+      id.startsWith("bot-"),
+  );
+}
+export function enlist(id: Role) {
+  localStorage.noseRoster = [...new Set([...team(), id])].join(",");
+}
+export const names: Record<string, string> = {
+  nose: "Nose",
   dash: "Dash",
   pip: "Pip",
   sage: "Sage",
   poppy: "Poppy",
   echo: "Echo",
 };
-export const styleFor = {
+export const styleFor: Record<string, string> = {
+  nose: "Be friendly, practical and direct.",
   dash: "Give practical answers.",
   pip: "Be brief.",
   sage: "Explain step by step.",
   poppy: "Suggest imaginative alternatives and a simple first step.",
   echo: "Organize the request into a clear, prioritized plan.",
 };
+export const swatches = [
+  "#8f6459",
+  "#f6425d",
+  "#ff8b20",
+  "#ffbd23",
+  "#10b977",
+  "#009d9b",
+  "#2784f6",
+  "#9161eb",
+  "#fc5e9c",
+  "#525467",
+];
+export const shapes = [
+  "M72 18a54 54 0 1 1 0 108 54 54 0 1 1 0-108",
+  "M20 80Q21 38 55 25T117 49Q147 123 77 126Q13 129 20 80",
+  "M45 21H99Q124 21 124 49V99Q124 125 94 125H46Q20 125 20 96V48Q20 21 45 21Z",
+  "M45 33H99A40 40 0 0 1 99 113H45A40 40 0 0 1 45 33Z",
+  "M53 30Q72 0 91 30L128 95Q143 125 106 125H37Q0 125 16 95Z",
+  "M56 18Q72 9 88 18L113 33Q124 40 124 53V93Q124 106 112 113L85 129Q72 136 59 129L31 113Q20 106 20 92V52Q20 40 32 33Z",
+  "M39 49Q45 15 73 17Q98 15 105 49Q129 48 126 73Q148 97 122 115Q108 131 87 120Q71 138 52 122Q16 130 12 98Q6 80 21 69Q16 50 39 49Z",
+  "M59 22Q72 4 85 22L114 60C145 106 96 144 58 128C22 122 12 89 30 62Z",
+];
+type Custom = {
+  id: Role;
+  name: string;
+  color: number;
+  shape: number;
+  base: Preset;
+};
+const custom = new Map<Role, Custom>();
+function register(row: Custom) {
+  if (
+    !/^bot-[0-9a-f]{32}$/.test(row.id) ||
+    typeof row.name !== "string" ||
+    !row.name.trim() ||
+    row.name.length > 24 ||
+    !presets.includes(row.base) ||
+    !Number.isInteger(row.color) ||
+    !Number.isInteger(row.shape) ||
+    !shapes[row.shape] ||
+    !swatches[row.color] ||
+    roles.includes(row.id)
+  )
+    return;
+  roles.push(row.id);
+  custom.set(row.id, row);
+  names[row.id] = row.name;
+  styleFor[row.id] =
+    "Follow the role and preferences explicitly supplied by the user.";
+}
+if (typeof localStorage !== "undefined") {
+  try {
+    for (const row of JSON.parse(localStorage.noseTeam || "[]")) register(row);
+  } catch {
+    /* Existing profiles are left on disk. */
+  }
+}
+export async function createBot(
+  name: string,
+  shape: number,
+  color: number,
+  persist: (id: Role) => Promise<void>,
+) {
+  const id: Role = `bot-${Array.from(crypto.getRandomValues(new Uint8Array(16)), (x) => x.toString(16).padStart(2, "0")).join("")}`;
+  const base: Preset = [
+    "dash",
+    "poppy",
+    "pip",
+    "pip",
+    "dash",
+    "dash",
+    "echo",
+    "sage",
+    "poppy",
+    "sage",
+  ][color] as Preset;
+  await persist(id);
+  const row = { id, name: name.trim(), shape, color, base };
+  localStorage.noseTeam = JSON.stringify([...custom.values(), row]);
+  register(row);
+  return id;
+}
+export function template(id: Role): Preset {
+  return (
+    custom.get(id)?.base ??
+    (presets.includes(id as Preset) ? (id as Preset) : "dash")
+  );
+}
+export function CustomFace({ shape, color }: { shape: number; color: number }) {
+  return (
+    <svg viewBox="0 0 144 144" aria-hidden="true">
+      <path d={shapes[shape]} fill={swatches[color]} />
+      <g className="gaze">
+        <g className="blink" fill={color === 3 ? "#352b28" : "white"}>
+          <rect x="51" y="61" width="12" height="23" rx="6" />
+          <rect x="81" y="61" width="12" height="23" rx="6" />
+        </g>
+        <path
+          className="happyEyes"
+          d="M50 74q7-12 14 0m16 0q7-12 14 0"
+          fill="none"
+          stroke="white"
+          strokeWidth="5"
+          strokeLinecap="round"
+        />
+      </g>
+    </svg>
+  );
+}
 export function specialty(id: Role, tr: boolean) {
+  if (id.startsWith("bot-")) return tr ? "Özel bot" : "Custom bot";
   return (
     tr
       ? {
@@ -34,11 +161,16 @@ export function specialty(id: Role, tr: boolean) {
           poppy: "Ideas",
           echo: "Planner",
         }
-  )[id];
+  )[template(id)];
 }
 
 const ink = "#161523";
 const designs = {
+  nose: {
+    body: "M15 95Q13 79 32 69L51 29C61 8 84 8 94 31L112 69Q132 77 130 97C129 115 110 124 95 117C83 132 62 132 49 117C29 123 16 112 15 95Z",
+    shade: ["#8df5b9", "#26d399", "#02a783"],
+    eyes: 77,
+  },
   dash: {
     body: "M19 92C19 67 33 43 59 40C81 37 111 44 120 70C125 85 126 108 113 118C98 130 47 130 29 117C21 111 18 102 19 92Z",
     shade: ["#74ec94", "#37dd8a", "#15bb78"],
@@ -75,7 +207,15 @@ export const Avatar = memo(function Avatar({
 }) {
   const uid = "nose" + useId().replace(/[^a-z0-9]/gi, "");
   const fill = (id: string) => "url(#" + uid + id + ")";
-  const { body, shade, eyes } = designs[role];
+  const bot = custom.get(role);
+  if (bot)
+    return (
+      <span className={"mascot custom " + state} aria-hidden="true">
+        <CustomFace {...bot} />
+      </span>
+    );
+  const { body, shade, eyes } =
+    designs[role === "nose" ? "nose" : template(role)];
   const [shine, base, deep] = shade;
   const part = (d: string, cls?: string, color = "wool") => (
     <g className={cls}>
@@ -172,6 +312,36 @@ export const Avatar = memo(function Avatar({
             />
           ))}
         {part(body)}
+        {role === "nose" && (
+          <g>
+            <ellipse
+              cx="40"
+              cy="102"
+              rx="8"
+              ry="4.5"
+              fill="#097353"
+              opacity=".44"
+              transform="rotate(-14 40 102)"
+            />
+            <ellipse
+              cx="105"
+              cy="102"
+              rx="8"
+              ry="4.5"
+              fill="#097353"
+              opacity=".44"
+              transform="rotate(14 105 102)"
+            />
+            <path
+              d="M60 37Q64 26 75 27"
+              fill="none"
+              stroke="#fff"
+              strokeOpacity=".55"
+              strokeWidth="6"
+              strokeLinecap="round"
+            />
+          </g>
+        )}
         {role === "sage" && (
           <>
             <path

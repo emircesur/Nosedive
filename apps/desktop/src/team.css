@@ -1,0 +1,392 @@
+.teamForm,
+.agenda {
+  display: flex;
+  flex-direction: column;
+  gap: 13px;
+  min-width: 0;
+}
+.teamForm h2,
+.agenda h2 {
+  font-size: 18px;
+  font-weight: 650;
+  letter-spacing: -0.4px;
+  justify-content: flex-start;
+  display: flex;
+  align-items: center;
+  overflow-wrap: anywhere;
+  gap: 5px;
+  margin: 0 25px 4px 0;
+}
+.teamForm .prototype {
+  --size: 116px;
+  align-self: center;
+  animation: bounceIn 0.6s;
+}
+.teamForm .picks,
+.jobButtons {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.picks button {
+  border-radius: 50%;
+  width: 25px;
+  height: 25px;
+  padding: 0;
+  margin: 1px;
+}
+.picks button[aria-pressed="true"] {
+  box-shadow:
+    0 0 0 2px white,
+    0 0 0 4px #203e39;
+}
+.picks.shapes button {
+  width: 36px;
+  height: 36px;
+  border-radius: 11px;
+}
+.picks.shapes svg {
+  width: 100%;
+  height: 100%;
+}
+.teamForm label {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  align-items: stretch;
+  font-weight: 550;
+  font-size: 13px;
+  min-width: 0;
+}
+.teamForm input,
+.teamForm textarea,
+.teamForm select,
+.serverTiming input {
+  font:
+    400 14px/1.4 "Segoe UI",
+    Roboto,
+    sans-serif;
+  color: var(--ink);
+  padding: 10px;
+  border: 1px solid #19383825;
+  border-radius: 12px;
+  background: white;
+  width: 100%;
+  min-width: 0;
+  resize: vertical;
+}
+.teamForm p,
+.agenda p {
+  font-size: 13px;
+  margin: 2px 0 6px;
+  white-space: pre-wrap;
+}
+.dateRow {
+  display: grid;
+  grid-template-columns: 1.7fr 1fr;
+  gap: 7px;
+}
+.agenda article {
+  border: 1px solid var(--hair);
+  background: #fff;
+  border-radius: 17px;
+  padding: 16px;
+  overflow-wrap: anywhere;
+}
+.agenda h3 {
+  margin: 0;
+  font-size: 16px;
+}
+.agenda small {
+  color: var(--accent);
+  font-weight: 520;
+}
+.agenda article code {
+  display: block;
+  font-size: 13px;
+  padding: 7px 0;
+  background: transparent;
+  color: var(--ink);
+  border: none;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+.jobButtons {
+  margin-top: 10px;
+  justify-content: flex-start;
+}
+.studio .people h2,
+.peoplePop h2 {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-right: 2px;
+}
+.studio .peoplePop h2 {
+  margin-right: 25px;
+}
+.studio .faces strong,
+.studio .identity,
+.studio .profileEditor h1 {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.studio .identity {
+  max-width: 60%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-align: left;
+}
+.studio .faces button {
+  grid-template-columns: 52px minmax(0, 1fr);
+}
+.studio button.insight {
+  color: var(--tone);
+  background: var(--tint);
+  padding: 10px;
+  border-radius: 12px;
+}
+.dueNow {
+  background: #fff0bf;
+  color: #654620;
+  border-radius: 12px;
+  font-size: 12px;
+  max-width: 44%;
+  padding: 6px 10px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  display: block;
+}
+@media (max-width: 456px) {
+  .dateRow {
+    grid-template-columns: 1fr;
+  }
+  .teamForm .picks {
+    gap: 5px;
+  }
+  .picks button {
+    width: 21px;
+    height: 21px;
+  }
+  .picks.shapes button {
+    width: 29px;
+    height: 29px;
+  }
+  .teamForm {
+    gap: 14px;
+  }
+}
+.createTabs {
+  margin: 0 26px 18px 0;
+  display: flex;
+  gap: 5px;
+}
+.createTabs button {
+  flex: 1;
+  border-radius: 14px;
+}
+.pickTeam {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 9px;
+}
+.pickTeam button {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  border-radius: 17px;
+  padding: 13px 0;
+  background: #eff6f3;
+}
+.pickTeam small {
+  color: #5e6868;
+}
+.pickTeam .mascot {
+  --size: min(79px, 22vw);
+}
+.studio .petChoice {
+  font-weight: 400;
+  line-height: 1.35;
+  gap: 9px;
+  color: var(--muted);
+  font-size: 12px;
+  margin: 5px 3px;
+}
+.studio .petChoice input {
+  accent-color: var(--accent);
+  flex: none;
+}
+.toggleScene[aria-pressed="true"] {
+  background: var(--tint);
+  color: var(--tone);
+}
+.intro:not(:has(.habitat)) {
+  justify-content: center;
+}
+.studio .identity {
+  max-width: 47%;
+}
+.studio .recipes {
+  max-height: 112px;
+}
+@media (max-width: 456px) {
+  .pickTeam {
+    grid-template-columns: repeat(2, 1fr);
+  }
+}
+.mobile .page.mobileNose {
+  padding: 10px 19px 24px;
+  gap: 14px;
+}
+.mobileNose .backTeam {
+  align-self: flex-start;
+}
+.mobileNose .noseHeader h1 {
+  max-width: 65%;
+  overflow-wrap: anywhere;
+  font-size: 21px;
+  letter-spacing: -0.6px;
+}
+.mobile .mobileNose .faces {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(63px, 1fr));
+  gap: 6px;
+}
+.mobile .mobileNose .faces button {
+  flex-direction: row;
+  gap: 6px;
+  overflow: hidden;
+}
+.mobile .mobileNose .faces .mascot {
+  --size: 41px;
+}
+.mobile .mobileNose .faces strong {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 55%;
+}
+.mobile .mobileNose .faces button:not(:only-child) {
+  flex-direction: column;
+  font-size: 12px;
+}
+.mobile .mobileNose .faces button:not(:only-child) strong {
+  max-width: 98%;
+}
+.mobileNose .habitat {
+  aspect-ratio: 2.26;
+}
+.mobileNose .row {
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.mobileNose .row button {
+  font-size: 13px;
+}
+.mobileName {
+  align-self: center;
+  font-size: 16px;
+  font-weight: 600;
+}
+.mobile .mobileNose .teamForm .picks {
+  gap: 4px;
+}
+.edgePet {
+  height: 100%;
+  display: flex;
+  align-items: center;
+  flex-direction: column;
+  justify-content: flex-end;
+  pointer-events: none;
+}
+.edgePet .mascot {
+  --size: 96px;
+  filter: drop-shadow(0 3px 3px #0002);
+}
+.edgePet > span:last-child {
+  background: #152522f0;
+  color: white;
+  padding: 4px 11px;
+  border-radius: 20px;
+  font-size: 12px;
+  font-weight: 550;
+}
+.stageDetail {
+  font-size: 13px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  border: 1px solid var(--hair);
+  border-radius: 12px;
+  padding: 8px;
+  background: white;
+}
+.teamForm input {
+  min-height: 43px;
+}
+.picks svg .happyEyes {
+  display: none;
+}
+.studio .agenda h2,
+.studio .teamForm h2 {
+  justify-content: flex-start;
+  margin-right: 34px;
+  font-size: 18px;
+}
+.studio .identity .mascot {
+  flex-shrink: 0;
+}
+.mobileNose .teamForm input {
+  min-height: 43px;
+}
+.studio .agenda .teamForm input[type="datetime-local"] {
+  font-size: 13px;
+}
+.studio .inspector .recipes {
+  max-height: 146px;
+}
+.mascot.custom .blink {
+  animation: blink 5.5s infinite;
+}
+.teamForm:has(.prototype) {
+  gap: 10px;
+}
+.teamForm .prototype {
+  --size: 94px;
+}
+.teamForm label textarea {
+  min-height: 70px;
+}
+.teamForm:has(.prototype) h2 {
+  margin-top: 0;
+}
+@media (max-height: 700px) {
+  .sheet {
+    max-height: 94%;
+    padding: 19px;
+  }
+  .teamForm .prototype {
+    --size: 68px;
+  }
+  .teamForm:has(.prototype) {
+    gap: 6px;
+  }
+}
+.live:has(.stageDetail) {
+  padding-block: 5px 10px;
+  margin-bottom: 0;
+  gap: 7px;
+}
+.live > .stageDetail {
+  font-size: 12px;
+  padding: 6px 9px;
+}
+.live > p {
+  margin: 1px 0;
+  line-height: 1.35;
+  font-size: 13px;
+}
+.live .liveStatus button + button {
+  margin-top: 0;
+}

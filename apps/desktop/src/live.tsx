@@ -1,3 +1,4 @@
+import { usePet } from "./pet";
 import type { Entry } from "./studio";
 import { Avatar, type Role } from "./wave";
 import { useState, useRef, useEffect } from "react";
@@ -8,6 +9,8 @@ const eng = {
   ambiguous: "More than one target matches. Select a single control instead.",
   assist: "Task",
   task: "Task",
+  notfound: "Expected button was not visible. Stopped.",
+  verified: "Expected button visible on two readings.",
   planning: "Choosing the next step",
   observing: "Reading the window again",
   repeat: "Repeated proposal blocked.",
@@ -71,6 +74,8 @@ const tur: typeof eng = {
   ambiguous: "Birden fazla hedef eşleşiyor. Tek hedef seç.",
   assist: "Görev",
   task: "Görev",
+  notfound: "Beklenen düğme görünmedi. Görev durdu.",
+  verified: "Beklenen düğme iki okumada da görünüyordu.",
   planning: "Sıradaki adım seçiliyor",
   observing: "Pencere tekrar okunuyor",
   repeat: "Aynı öneri tekrarlandığı için durdu.",
@@ -140,6 +145,7 @@ type Phase =
   | "idle"
   | "planning"
   | "observing"
+  | "verified"
   | "ended"
   | "limit"
   | "picking"
@@ -196,6 +202,7 @@ export function Live({
   const mounted = useRef(true);
   const active = useRef(false);
   const phase = update.state;
+  const petFailed = usePet(role, phase, tr);
   const busy = [
     "picking",
     "review",
@@ -205,9 +212,21 @@ export function Live({
     "observing",
   ].includes(phase);
   const task = mode === "task";
+  const [stage, stageAt] = useState(0);
+  const windows = value.split("|").map((s) => s.trim());
+  const scripted =
+    task &&
+    (windows.length > 1 || /(^|>)\s*(check|doğrula|dogrula)\s/i.test(value));
+  const more =
+    task &&
+    stage + 1 < windows.length &&
+    (phase === "verified" || phase === "ended");
   const needText = action === "replace" || task;
   const valid =
-    (!task || !!model) &&
+    (!task ||
+      (!!model &&
+        windows.length <= 6 &&
+        windows.every((v) => v && v.split(">").every((p) => !!p.trim())))) &&
     (!needText ||
       (value.trim() && new TextEncoder().encode(value).length <= 512)) &&
     (mode !== "drive" || consent);
@@ -231,6 +250,7 @@ export function Live({
   }, [busy, phase]);
   function reset() {
     active.current = false;
+    stageAt(0);
     accept(false);
     edit("");
     show({ state: "idle" });
@@ -240,6 +260,7 @@ export function Live({
     if (
       next.state === "observing" ||
       next.state === "review" ||
+      next.state === "verified" ||
       next.state === "ended" ||
       next.state === "error" ||
       next.state === "submitted" ||
@@ -269,7 +290,7 @@ export function Live({
               ? s.ended
               : s.reset,
       );
-      edit("");
+      if (!task) edit("");
       accept(false);
     }
     show(next);
@@ -286,7 +307,10 @@ export function Live({
       await invoke("live_start", {
         action,
         replacement: task
-          ? JSON.stringify({ model, goal: value })
+          ? JSON.stringify({
+              model: scripted ? "rules" : model,
+              goal: windows[stage],
+            })
           : needText
             ? value
             : "",
@@ -313,6 +337,11 @@ export function Live({
   }
   return (
     <section className="live">
+      {petFailed && (
+        <small role="status">
+          {tr ? "Kenar görünümü açılamadı." : "Could not show the companion."}
+        </small>
+      )}
       <nav>
         {(["guide", "bg", "drive", "task"] as const).map((m) => (
           <button
@@ -333,7 +362,14 @@ export function Live({
       </nav>
       <div className="noseHeader">
         <Avatar role={role} state={phase} />
-        <strong>{task ? s.task : s[mode]}</strong>
+        <strong>
+          {task
+            ? s.task +
+              (windows.length > 1
+                ? " · " + (stage + 1) + "/" + windows.length
+                : "")
+            : s[mode]}
+        </strong>
       </div>
       {phase === "idle" ? (
         <>
@@ -358,7 +394,10 @@ export function Live({
               <input
                 className="field"
                 value={value}
-                onChange={(e) => edit(e.target.value)}
+                onChange={(e) => {
+                  stageAt(0);
+                  edit(e.target.value);
+                }}
                 placeholder={
                   task
                     ? tr
@@ -375,10 +414,10 @@ export function Live({
           <p>
             {task
               ? model
-                ? model === "rules"
+                ? scripted || model === "rules"
                   ? tr
-                    ? "Her adımı > ile ayır. Yazmak için tek bir alan, basmak için düğmenin tam adı gerekir. Her adımı onayla."
-                    : "Separate steps with >. Use a unique edit field and exact button names. Review every step."
+                    ? "Adım için >, yeni pencere için | kullan. Son adımda “doğrula Ara” görünür Ara düğmesini arar. Her pencereyi sen seçersin."
+                    : "Separate steps with > and windows with |. End with “check Search” to verify a visible Search button. Pick each window yourself."
                   : s.taskHint
                 : s.ollama
               : needText
@@ -404,7 +443,10 @@ export function Live({
               <select
                 aria-label={tr ? "Kayıtlı görevler" : "Saved tasks"}
                 value={saved.includes(value) ? value : ""}
-                onChange={(e) => edit(e.target.value)}
+                onChange={(e) => {
+                  stageAt(0);
+                  edit(e.target.value);
+                }}
               >
                 <option value="">
                   {tr ? "Kayıtlı görevler" : "Saved tasks"}
@@ -438,12 +480,15 @@ export function Live({
           )}
           {task && model && (
             <p>
-              {model === "rules"
+              {scripted || model === "rules"
                 ? tr
                   ? "Yerel kurallar"
                   : "Local rules"
                 : "Ollama · " + model}
             </p>
+          )}
+          {task && windows.length > 1 && (
+            <div className="stageDetail">{windows[stage]}</div>
           )}
           <button className="primary" disabled={!valid} onClick={start}>
             {s.pick}
@@ -515,7 +560,7 @@ export function Live({
           <p>
             {phase === "error"
               ? s[update.reason ?? "unavailable"] || s.unavailable
-              : phase === "ended" || phase === "limit"
+              : phase === "verified" || phase === "ended" || phase === "limit"
                 ? s[phase]
                 : phase === "marked"
                   ? s.marked
@@ -523,6 +568,18 @@ export function Live({
                     ? s.submitted
                     : s.input}
           </p>
+          {task && <div className="stageDetail">{windows[stage]}</div>}
+          {more && (
+            <button
+              className="primary"
+              onClick={() => {
+                stageAt(stage + 1);
+                show({ state: "idle" });
+              }}
+            >
+              {tr ? "Sonraki pencereyi incele" : "Review next window"}
+            </button>
+          )}
           <button className="small" onClick={reset}>
             {s.reset}
           </button>

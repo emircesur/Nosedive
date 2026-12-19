@@ -4,9 +4,11 @@ Read the [risk notice](../DISCLAIMER.md) before starting. Both applications open
 
 ## Choose a companion
 
+Nose greets you in a new installation. Press **+** to add a built-in companion or create one. Pick a shape and color, name the bot and describe what it should do. That description initializes its own `heart.md`. You can hide the animated scene. On Windows, an optional click-through companion can appear at the screen edge during a task.
+
 Dash gives practical answers. Pip keeps them short. Sage teaches one step at a time. Poppy suggests ideas. Echo prioritizes tasks. Open **Nose → Profile & memory**. On smaller screens open the details panel in the chat header. Activity shows the most recent events for your current character in this session. Edit one file at a time, save, and keep secrets out of both files.
 
-- `heart.md` sets the character's style.
+- `heart.md` describes the character's job and style. Editing this file never grants permission or schedules work.
 - `memory.md` contains the notes you choose to keep. The bot does not write this file.
 - Each file is plain UTF-8, up to 4096 bytes. On Windows look in `%LOCALAPPDATA%\dev.nosedive.desktop\nose\<profile>`. Android uses the app's private files directory. Devices have separate files.
 - Local Ollama chat includes profile notes when they fit in the prompt budget. Android requires an additional toggle to include them with PC chat. Cloud chat uses the built-in personality, recent conversation and the text you send. Cloud voice uses the built-in personality. Control, VPS and MCP never read these files.
@@ -36,7 +38,15 @@ Select **Nose → Decision model**. This setting is independent of text chat. Lo
 3. Start selection and move the pointer over the target window within three seconds. Review the highlighted control and any replacement, then decide whether to allow this one step.
 4. Nosedive rechecks the target and reads the controls again after submission. It never reads an edit's value. A button that leaves the visible controls unchanged stops the run after about two seconds. Check the result yourself. No change in the accessibility tree can prove a business outcome.
 
-Runs stay in one window and process. Each observation visits up to 160 nodes and considers up to 24 controls. Each run has at most six approved actions. Password controls are excluded. Inaccessible trees, covered controls, popups and applications with separate renderer processes may stop the task. Double Escape cancels pending work. External services, phone chat and persona files cannot approve controls.
+Separate windows with `|` and finish a section with `check Label` or `doğrula Label` to look for one visible button. For example, `press Start > check Continue | type Elif > press Save > check Continue` requires two selections and three separate approvals. Use **Review next window** and choose the next target yourself. These structured commands use local rules. See [verification limits](windows-control.md#reviewed-tasks).
+
+You can enter up to six sections. Each stays in one window and process, with at most six approved actions. Each observation visits up to 160 nodes and considers up to 24 controls. Password controls are excluded. Inaccessible trees, covered controls, popups and applications with separate renderer processes may stop the task. Double Escape cancels pending work. External services, phone chat and persona files cannot approve controls.
+
+## Schedule on this device
+
+Open **Schedule** for the selected bot. Give the task a title, details, an action and a local date and time. Choose once, daily or weekly. The app shows due items while open or when you return. Start a review to run the task. Mark an occurrence done or advance to the next one explicitly. Missed intervals are skipped when advancing. Closing the app stops local reminders. No local timer grants input permission.
+
+The schedule stays in plain text on that device. On Windows the steps field supplies the command. Details are notes for you. On Android, details can supply a query, shared text or the title of a calendar draft.
 
 ## Android and USB
 
@@ -48,7 +58,7 @@ Build the frontend, set ANDROID_HOME and JAVA_HOME, then run `./scripts/build-an
 4. Submit a command for preview, or switch to Nose chat when permitted. Only submitted text, optional recent context and explicitly shared profile information cross the bridge. Raw voice stays out of the bridge. USB cannot drive Windows.
 5. Disconnect, remove the mapping with `adb reverse --remove tcp:17846` and revoke debugging access when finished.
 
-On Android, Nose can ask to open Wi-Fi settings, sound settings or today's calendar after a native confirmation. It does not have accessibility access or permission to operate arbitrary third-party interfaces.
+After native confirmation, Nose can open Wi-Fi or sound settings, today's calendar, a calendar draft, a map query, web search or the Android text sharing sheet. Support depends on installed apps. Review the receiving app before saving or sending anything. Nose has no Android accessibility permission to operate arbitrary interfaces.
 
 ## Limited VPS worker
 
@@ -56,4 +66,10 @@ A trusted operator can install `apps/vps/nosedive-worker` on a Linux host with P
 
 Grant only required operations in `~/.nosedive/allow` on the server, one grant per line. For example, `dash.status` permits a disk space query and `sage.report` permits saving one disk usage report under `~/.nosedive/reports`. No file means no grants. Remove a grant to revoke it for future requests. Review the host, character and operation in **Devices → VPS**. Only an explicit one-time approval starts SSH. If the connection drops, check the server before retrying.
 
-The worker accepts only these two operations. It has no arbitrary shell command, remote desktop, unattended scheduler or browser access. The local test exercises permission isolation and report creation in a temporary directory. Remote deployment requires a specific server and separate operator setup.
+For a scheduled disk report, grant both `nose.schedule` and `nose.report` on separate lines, replacing `nose` with the exact bot ID shown in **Devices → VPS**. Use the same account to run the worker once a minute from cron. Substitute the actual executable path.
+
+```cron
+* * * * * /absolute/path/to/nosedive-worker --tick
+```
+
+Scheduling replaces that bot's previous entry in `~/.nosedive/tasks.sqlite3`. Inspect or cancel it from **Devices → VPS**. The worker checks both grants on every tick and writes at most one due report per bot. Revoking a grant pauses execution. Cancel the entry before restoring permissions if it should never run again. Daily and weekly intervals are fixed at 24 and 168 hours from the chosen start. Reports continue when the PC is off if the server timer is running. The worker has no browser, desktop or arbitrary command support. Run `python apps/vps/test_worker.py` to exercise reports and scheduling in a temporary directory.

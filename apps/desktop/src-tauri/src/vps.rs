@@ -15,13 +15,31 @@ fn valid(host: &str, role: &str, action: &str) -> bool {
         && host
             .bytes()
             .all(|c| c.is_ascii_alphanumeric() || b"_.-".contains(&c))
-        && matches!(role, "dash" | "pip" | "sage" | "poppy" | "echo")
-        && matches!(action, "status" | "report")
+        && crate::nose::valid_role(role)
+        && matches!(
+            action,
+            "status" | "report" | "inspect" | "schedule" | "cancel"
+        )
 }
 
-fn once(host: &str, role: &str, action: &str) -> Result<Value> {
+fn once(
+    host: &str,
+    role: &str,
+    action: &str,
+    at: Option<u64>,
+    period: Option<u64>,
+) -> Result<Value> {
     if !valid(host, role, action) {
         return Err("invalid");
+    }
+    let mut message = json!({"role":role,"action":action});
+    if action == "schedule" {
+        let at = at.filter(|t| *t > 0 && *t < 4102444800).ok_or("invalid")?;
+        let period = period
+            .filter(|p| matches!(p, 0 | 86400 | 604800))
+            .ok_or("invalid")?;
+        message["at"] = json!(at);
+        message["period"] = json!(period);
     }
     #[cfg(windows)]
     let mut ssh = {
@@ -62,7 +80,7 @@ fn once(host: &str, role: &str, action: &str) -> Result<Value> {
         .map_err(|_| "ssh")?;
     let start = Instant::now();
     let mut input = child.stdin.take().ok_or("ssh")?;
-    let result = writeln!(input, "{}", json!({"role":role,"action":action}));
+    let result = writeln!(input, "{message}");
     drop(input);
     loop {
         if result.is_err() || start.elapsed() > Duration::from_secs(12) {
@@ -95,7 +113,7 @@ fn once(host: &str, role: &str, action: &str) -> Result<Value> {
         return Err("denied");
     }
     Ok(
-        json!({"free":reply["free"].as_u64().ok_or("ssh")?,"total":reply["total"].as_u64().ok_or("ssh")?}),
+        json!({"at":reply["at"].as_u64(),"last":reply["last"].as_u64(),"period":reply["period"].as_u64(),"free":reply["free"].as_u64().ok_or("ssh")?,"total":reply["total"].as_u64().ok_or("ssh")?}),
     )
 }
 
@@ -105,11 +123,13 @@ pub async fn vps_once(
     host: String,
     role: String,
     action: String,
+    at: Option<u64>,
+    period: Option<u64>,
 ) -> Result<Value> {
     if !window.is_focused().unwrap_or(false) {
         return Err("focus");
     }
-    tauri::async_runtime::spawn_blocking(move || once(&host, &role, &action))
+    tauri::async_runtime::spawn_blocking(move || once(&host, &role, &action, at, period))
         .await
         .map_err(|_| "worker")?
 }

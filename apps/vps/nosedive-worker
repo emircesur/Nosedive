@@ -3,29 +3,89 @@
 import datetime
 import json
 import os
+import re
+import sqlite3
+import time
 from pathlib import Path
 import shutil
 import sys
 import uuid
 
 
-def run(request, home, grants):
+def valid(role):
+    return isinstance(role, str) and (role in ("nose", "dash", "pip", "sage", "poppy", "echo")
+                                     or re.fullmatch(r"bot-[0-9a-f]{32}", role) is not None)
+
+
+def connect(home):
+    root = home / ".nosedive"
+    path = root / "tasks.sqlite3"
+    if root.is_symlink() or path.is_symlink():
+        raise ValueError("invalid path")
+    root.mkdir(mode=0o700, exist_ok=True)
+    db = sqlite3.connect(path, timeout=3)
+    db.execute("CREATE TABLE IF NOT EXISTS jobs (role TEXT PRIMARY KEY, due INTEGER, period INTEGER, last INTEGER)")
+    return db
+
+
+def tick(home, grants, now):
+    """Run one pending report per bot. Recheck both permissions at every tick."""
+    db = connect(home)
+    try:
+        with db:
+            db.execute("BEGIN IMMEDIATE")
+            for role, due, period in db.execute("SELECT role,due,period FROM jobs WHERE due>0 AND due<=?", (now,)).fetchall():
+                if not valid(role) or period not in (0, 86400, 604800):
+                    continue
+                if f"{role}.schedule" not in grants or f"{role}.report" not in grants:
+                    continue
+                run(dict(role=role, action="report"), home, grants, scheduled=due)
+                future = due + (1 + (now-due)//period)*period if period else 0
+                db.execute("UPDATE jobs SET due=?, last=? WHERE role=?", (future, now, role))
+    finally:
+        db.close()
+
+
+def run(request, home, grants, scheduled=None):
     role, action = request["role"], request["action"]
-    if (set(request) != {"role", "action"} or
-            role not in ("dash", "pip", "sage", "poppy", "echo") or
-            action not in ("status", "report") or
-            f"{role}.{action}" not in grants):
+    keys = {"role", "action"}
+    if action == "schedule":
+        keys.update(["at", "period"])
+    permission = "schedule" if action in ("cancel", "inspect") else action
+    if (set(request) != keys or not valid(role)
+            or action not in ("status", "report", "schedule", "cancel", "inspect")
+            or f"{role}.{permission}" not in grants):
         raise ValueError("denied")
     disk = shutil.disk_usage(home)
     result = dict(ok=True, role=role, action=action, total=disk.total, free=disk.free)
+    if action in ("schedule", "cancel", "inspect"):
+        db = connect(home)
+        try:
+            with db:
+                if action == "schedule":
+                    when, period = request["at"], request["period"]
+                    if (f"{role}.report" not in grants or type(when) is not int
+                            or not time.time() < when < 4102444800
+                            or type(period) is not int or period not in (0, 86400, 604800)):
+                        raise ValueError("invalid schedule")
+                    db.execute("INSERT OR REPLACE INTO jobs VALUES(?,?,?,0)", (role, when, period))
+                elif action == "cancel":
+                    db.execute("DELETE FROM jobs WHERE role=?", (role,))
+                row = db.execute("SELECT due,period,last FROM jobs WHERE role=?", (role,)).fetchone()
+                result["at"], result["period"], result["last"] = row or (0, 0, 0)
+        finally:
+            db.close()
     if action == "report":
         reports = home / ".nosedive" / "reports"
         if reports.parent.is_symlink() or reports.is_symlink():
             raise ValueError("unexpected report directory")
         reports.mkdir(parents=True, exist_ok=True, mode=0o700)
         now = datetime.datetime.now(datetime.timezone.utc).isoformat()
-        with (reports / f"{uuid.uuid4()}.json").open("x", encoding="utf8") as out:
+        tag = f"{role}-{scheduled}" if scheduled else str(uuid.uuid4())
+        tmp = reports / f".{uuid.uuid4()}.tmp"
+        with tmp.open("x", encoding="utf8") as out:
             json.dump(dict(result, utc=now), out)
+        os.replace(tmp, reports / f"{tag}.json")
     return result
 
 
@@ -34,10 +94,13 @@ if __name__ == "__main__":
     try:
         home = Path.home()
         grants = (home / ".nosedive" / "allow").read_text(encoding="utf8").splitlines()
+        if sys.argv[1:] == ["--tick"]:
+            tick(home, grants, int(time.time()))
+            sys.exit(0)
         raw = sys.stdin.buffer.readline(513)
         if len(raw) > 512 or not raw.endswith(b"\n"):
             raise ValueError("invalid input")
         print(json.dumps(run(json.loads(raw), home, grants)))
-    except (KeyError, TypeError, ValueError, OSError):
+    except (KeyError, TypeError, ValueError, OSError, sqlite3.Error):
         print('{"ok":false}')
         sys.exit(1)

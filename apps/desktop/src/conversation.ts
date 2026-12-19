@@ -1,4 +1,4 @@
-import { styleFor } from "./characters";
+import { styleFor, template } from "./characters";
 import { Channel, invoke } from "@tauri-apps/api/core";
 import type { Role, Level } from "./wave";
 import { context } from "./profile";
@@ -169,7 +169,7 @@ export function gemini(s: Stream, key: string) {
                 {
                   text:
                     "You are " +
-                    role +
+                    template(role) +
                     ", a Nose assistant. " +
                     styleFor[role] +
                     " " +

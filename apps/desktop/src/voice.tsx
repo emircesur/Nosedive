@@ -1,3 +1,4 @@
+import { template } from "./characters";
 import { Avatar } from "./wave";
 import { gemini, localLoop } from "./conversation";
 import { useEffect, useRef, useState } from "react";
@@ -130,7 +131,7 @@ async function rtc(
       await pc.setLocalDescription(offer);
       if (done) return;
       const sdp = await invoke<string>("voice_offer", {
-        role,
+        role: template(role),
         lang,
         mode,
         sdp: offer.sdp,
@@ -191,7 +192,7 @@ async function play(
 export function useSound(lang: string) {
   const tr = lang === "tr";
   const [role, setRole] = useState<Role>(
-    roles.find((x) => x === localStorage.role) ?? "dash",
+    roles.find((x) => x === localStorage.role) ?? "nose",
   );
   const [cfg, set] = useState<Setup>(() => prefs(role));
   const [connected, key] = useState(false),

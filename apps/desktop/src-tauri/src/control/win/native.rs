@@ -43,6 +43,9 @@ impl Drop for Fixture {
     }
 }
 fn fixture() -> Fixture {
+    fixture_at(48)
+}
+fn fixture_at(x: i32) -> Fixture {
     CLICKS.store(0, Ordering::SeqCst);
     let (tx, rx) = mpsc::channel();
     let (exit, done) = mpsc::channel();
@@ -60,7 +63,7 @@ fn fixture() -> Fixture {
             name,
             w!("Nosedive test"),
             WS_POPUP | WS_BORDER,
-            48,
+            x,
             48,
             278,
             131,
@@ -290,5 +293,109 @@ fn changing_window() {
     assert_eq!(result, Ok("ended"));
     assert_eq!((reviewed, seen), (2, 3));
     assert_eq!(edit_value(&ui), "apple");
+    let check = assist::run(
+        &client,
+        center(ui.edit),
+        "check Continue",
+        &Request::new(true),
+        |_| Ok(()),
+        |_| panic!("read-only check cannot call a model"),
+    );
+    assert_eq!(check, Ok("verified"));
     assert_eq!(CLICKS.load(Ordering::SeqCst), 1);
+}
+
+// A recording can contain only these in-process test controls. Never capture a desktop DC.
+fn frame(ui: &Fixture, index: usize) {
+    use windows_sys::Win32::Graphics::Gdi::*;
+    let mut info = BITMAPINFO::default();
+    info.bmiHeader.biSize = std::mem::size_of::<BITMAPINFOHEADER>() as u32;
+    info.bmiHeader.biWidth = 278;
+    info.bmiHeader.biHeight = -131;
+    info.bmiHeader.biPlanes = 1;
+    info.bmiHeader.biBitCount = 32;
+    let mut ptr = null_mut();
+    // SAFETY: The fixture thread is alive. Paint just our own form into a private
+    // 32-bit DIB. The 278-pixel wide rows need no further padding.
+    let bytes = unsafe {
+        assert_eq!(owner(ui.owner).unwrap(), std::process::id());
+        let dc = CreateCompatibleDC(null_mut());
+        assert!(!dc.is_null());
+        let bitmap = CreateDIBSection(dc, &info, DIB_RGB_COLORS, &mut ptr, null_mut(), 0);
+        assert!(!bitmap.is_null() && !ptr.is_null());
+        let previous = SelectObject(dc, bitmap);
+        PatBlt(dc, 0, 0, 278, 131, WHITENESS);
+        SendMessageW(
+            ui.owner,
+            WM_PRINT,
+            dc as usize,
+            (PRF_CLIENT | PRF_CHILDREN | PRF_NONCLIENT | PRF_ERASEBKGND) as isize,
+        );
+        GdiFlush();
+        let image = std::slice::from_raw_parts(ptr.cast::<u8>(), 278 * 131 * 4).to_vec();
+        SelectObject(dc, previous);
+        DeleteObject(bitmap);
+        DeleteDC(dc);
+        image
+    };
+    std::fs::write(format!("target/dive-fixture/{index}.bgra"), bytes).unwrap();
+}
+
+#[test]
+#[ignore = "Records two disposable test forms only. Run alone on an idle Windows desktop."]
+fn record_dive() {
+    let apartment = Apartment::open().unwrap();
+    let client = apartment.client().unwrap();
+    std::fs::create_dir_all("target/dive-fixture").unwrap();
+    let mut log = Vec::new();
+    for (x, title, goal) in [
+        (48, w!("Başlat"), "bas Başlat > doğrula Continue"),
+        (
+            366,
+            w!("Kaydet"),
+            "yaz Elif > bas Kaydet > doğrula Continue",
+        ),
+    ] {
+        let ui = fixture_at(x);
+        // SAFETY: only the disposable form owned by this test.
+        unsafe {
+            SetWindowTextW(ui.button, title);
+        }
+        let request = Request::new(true);
+        let mut record = |mut event: Value| {
+            event.as_object_mut().unwrap().remove("token");
+            frame(&ui, log.len());
+            log.push(json!({"left":x,"top":48,"goal":goal,"event":event}));
+        };
+        record(json!({"state":"picking"}));
+        let outcome = assist::run(
+            &client,
+            center(ui.edit),
+            goal,
+            &request,
+            |event| {
+                record(event.clone());
+                if event["state"] == "review" {
+                    idle_input();
+                    request.approve(
+                        event["token"].as_str().unwrap(),
+                        Instant::now(),
+                        input_stamp()?,
+                    )?;
+                }
+                Ok(())
+            },
+            |_| panic!("Use only local checkpoint rules"),
+        );
+        crate::indicator::set(false);
+        assert_eq!(outcome, Ok("verified"));
+        assert_eq!(CLICKS.load(Ordering::SeqCst), 1);
+        assert_eq!(edit_value(&ui), if x == 48 { "empty" } else { "Elif" });
+        record(json!({"state":"verified"}));
+    }
+    std::fs::write(
+        "target/dive-fixture/steps.json",
+        serde_json::to_vec_pretty(&log).unwrap(),
+    )
+    .unwrap();
 }

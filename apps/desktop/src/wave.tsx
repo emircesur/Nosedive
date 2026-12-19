@@ -1,4 +1,4 @@
-import { Avatar, roles, names, type Role, specialty } from "./characters";
+import { Avatar, team, names, type Role, specialty } from "./characters";
 export { Avatar, roles, type Role } from "./characters";
 import { useEffect, useRef, type RefObject } from "react";
 import mark from "./mark.svg";
@@ -177,7 +177,7 @@ export function Faces({
 }) {
   return (
     <div className="faces">
-      {roles.map((id) => (
+      {team().map((id) => (
         <button key={id} aria-pressed={id === role} onClick={() => choose(id)}>
           <Avatar role={id} />
           <strong>{names[id]}</strong>

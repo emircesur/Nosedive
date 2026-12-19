@@ -79,6 +79,29 @@ fn describe(items: &[Selection]) -> Vec<Value> {
     }).collect()
 }
 
+// A checkpoint only inspects the currently visible, unprotected buttons.
+fn checkpoint(step: &str) -> Option<&str> {
+    let (verb, label) = step.trim().split_once(' ')?;
+    if ["check", "doğrula", "dogrula"].contains(&verb.to_lowercase().as_str()) {
+        Some(label.trim())
+    } else {
+        None
+    }
+}
+fn visible(scene: &[Value], label: &str) -> Result<()> {
+    if label.is_empty() || nosedive_safety::sensitive(label) {
+        return Err("protected");
+    }
+    let count = scene
+        .iter()
+        .filter(|el| el["kind"] == "button" && el["label"].as_str() == Some(label))
+        .count();
+    match count {
+        1 => Ok(()),
+        0 => Err("notfound"),
+        _ => Err("ambiguous"),
+    }
+}
 fn parse(choice: &Value, controls: &[Value], goal: &str) -> Result<Option<(usize, Operation)>> {
     if choice.as_object().is_none_or(|o| o.len() != 2) {
         return Err("invalid");
@@ -111,6 +134,15 @@ pub(super) fn run(
     mut send: impl FnMut(Value) -> Result<()>,
     mut propose: impl FnMut(Value) -> Result<Value>,
 ) -> Result<&'static str> {
+    let steps: Vec<_> = goal.split('>').map(str::trim).collect();
+    if steps
+        .iter()
+        .enumerate()
+        .any(|(i, s)| checkpoint(s).is_some() && i + 1 != steps.len())
+    {
+        return Err("invalid");
+    }
+    let expected = steps.last().and_then(|s| checkpoint(s));
     let hwnd = root(at)?;
     let pid = owner(hwnd)?;
     if (pid == std::process::id()) != cfg!(test) {
@@ -119,21 +151,53 @@ pub(super) fn run(
     let app = app_name(pid)?;
     let mut history = Vec::<Value>::new();
     let mut controls = scan(client, hwnd, pid, request)?;
-    for step in 1..=STEPS {
+    for step in 1..=STEPS + 1 {
         request.pending()?;
+        if step == steps.len()
+            && let Some(label) = expected
+        {
+            let start = Instant::now();
+            loop {
+                let first = describe(&scan(client, hwnd, pid, request)?);
+                match visible(&first, label) {
+                    Ok(()) => {
+                        wait_for(request, Duration::from_millis(140))?;
+                        let second = describe(&scan(client, hwnd, pid, request)?);
+                        visible(&second, label)?;
+                        return Ok("verified");
+                    }
+                    Err("notfound") if start.elapsed() < Duration::from_secs(2) => {
+                        wait_for(request, Duration::from_millis(120))?
+                    }
+                    Err(reason) => return Err(reason),
+                }
+            }
+        }
+        if step > STEPS {
+            return Ok("limit");
+        }
         send(json!({"state":"planning","step":step,"app":app}))?;
         if controls.is_empty() {
-            return if step == 1 {
+            return if step == 1 || step <= steps.len() {
                 Err("unsupported")
             } else {
                 Ok("ended")
             };
         }
         let scene = describe(&controls);
-        let answer = propose(json!({"controls":scene,"submitted":history}))?;
+        let observation = json!({"controls":scene,"submitted":history});
+        let answer = if expected.is_some() {
+            super::decision::next("rules", goal, observation)?
+        } else {
+            propose(observation)?
+        };
         request.pending()?;
         let Some((i, op)) = parse(&answer, &scene, goal)? else {
-            return Ok("ended");
+            return if expected.is_some() {
+                Err("notfound")
+            } else {
+                Ok("ended")
+            };
         };
         let chosen = &controls[i];
         let record = json!({"control":scene[i],"text":answer["text"]});
@@ -196,4 +260,12 @@ fn only_current_ids_and_literal_requested_text() {
         parse(&json!({"id":2,"text":""}), &c, "A").unwrap(),
         Some((1, Operation::Invoke))
     );
+}
+#[test]
+fn checkpoint_is_exact_and_unambiguous() {
+    let b = json!({"kind":"button","label":"Continue"});
+    assert_eq!(checkpoint("doğrula Continue"), Some("Continue"));
+    assert_eq!(visible(std::slice::from_ref(&b), "Continue"), Ok(()));
+    assert_eq!(visible(std::slice::from_ref(&b), "Cont"), Err("notfound"));
+    assert_eq!(visible(&[b.clone(), b], "Continue"), Err("ambiguous"));
 }

@@ -68,8 +68,10 @@ const colors = {
     "#fdbcb1",
   ],
 };
-import { names } from "./characters";
+import { names, template, type Preset } from "./characters";
 export function motto(role: Role, tr: boolean) {
+  if (role.startsWith("bot-"))
+    return tr ? "İlk olarak ne yapalım?" : "Where shall we start?";
   return tr
     ? {
         poppy: "Aklında bir fikir mi var? Birlikte geliştirelim.",
@@ -77,18 +79,18 @@ export function motto(role: Role, tr: boolean) {
         dash: "Bugün neyi birlikte halledelim?",
         pip: "Hızlıca çözelim. Ne lazım?",
         sage: "Neyi adım adım inceleyelim?",
-      }[role]
+      }[template(role)]
     : {
         poppy: "Have an idea? Let’s build on it.",
         echo: "What should we put first today?",
         dash: "What shall we tackle today?",
         pip: "Let's keep it short. What do you need?",
         sage: "What shall we explore step by step?",
-      }[role];
+      }[template(role)];
 }
 
 // A panorama with a fixed horizon. Only the edges crop on narrow displays.
-const Panorama = memo(function Panorama({ role }: { role: Role }) {
+const Panorama = memo(function Panorama({ role }: { role: Preset }) {
   const [top, bottom, light, far, mid, pine, grass, shrub, ink, water, petal] =
     colors[role];
   const id = useId().replace(/[^a-z0-9]/gi, "");
@@ -171,7 +173,7 @@ const Panorama = memo(function Panorama({ role }: { role: Role }) {
           range(45).map((i) => (
             <circle
               key={i}
-              cx={(i * 143.8) % 720}
+              cx={(i * 153.19) % 720}
               cy={((i * i * 3.5) % 82) + 8}
               r={0.6 + (i % 5) * 0.2}
             />
@@ -331,7 +333,7 @@ export function Habitat({
   const [jump, bounce] = useState(0);
   return (
     <div className={"habitat land-" + role}>
-      <Panorama role={role} />
+      <Panorama role={template(role)} />
       <button
         className="greet"
         aria-label={(tr ? "Selam ver · " : "Say hello · ") + names[role]}

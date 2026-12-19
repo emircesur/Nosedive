@@ -1,3 +1,7 @@
+import { Pet } from "./pet";
+import { useJobs } from "./team";
+import { type Role } from "./characters";
+import { names } from "./characters";
 import { LogicalSize } from "@tauri-apps/api/dpi";
 import { Studio, type Entry } from "./studio";
 import { context } from "./profile";
@@ -157,6 +161,8 @@ function App() {
     lang === "tr"
       ? "Ollama ve seçilen yerel modeli kontrol et."
       : "Check Ollama and the selected local model.";
+  const { ready: due } = useJobs();
+  const [autoAgenda, reviewAgenda] = useState(0);
   const [journal, record] = useState<Entry[]>([]);
   function log(kind: Entry["kind"]) {
     const entry = { role: audio.role, kind, time: Date.now() };
@@ -576,6 +582,7 @@ function App() {
 
   function go(i: number, p = 0) {
     reset();
+    reviewAgenda(0);
     fromStudio.current = studio && i === 3;
     setTab(i);
     configure(i === 3);
@@ -607,6 +614,19 @@ function App() {
       <header data-tauri-drag-region>
         <Brand />
         <span className="fill" data-tauri-drag-region />
+        {accepted && due.length > 0 && !pending && !live && (
+          <button
+            className="dueNow"
+            onClick={() => {
+              go(1);
+              compose("");
+              audio.choose(due[0].role as Role);
+              reviewAgenda(Date.now());
+            }}
+          >
+            {due.length + (t ? " görev zamanı geldi" : " due")}
+          </button>
+        )}
         <button
           className="lang"
           onClick={() => {
@@ -656,6 +676,7 @@ function App() {
             onClick={() => {
               localStorage.notice = "1";
               accept(true);
+              go(1);
             }}
           >
             {s.start}
@@ -802,6 +823,8 @@ function App() {
         <Devices tr={t} role={audio.role} model={localModel} />
       ) : tab === 1 ? (
         <Studio
+          key={audio.role + String(autoAgenda)}
+          autoAgenda={!!autoAgenda}
           audio={audio}
           reduced={reduced}
           voice={voice}
@@ -864,7 +887,7 @@ function App() {
                   role={audio.role}
                   state={audio.talk ? "talking" : phase}
                 />
-                <strong>{audio.role}</strong>
+                <strong>{names[audio.role]}</strong>
                 <span className="fill" />
                 <button className="small" onClick={onMic}>
                   {pending ? s.cancel : audio.talk ? s.cancel : s.mic}
@@ -1080,5 +1103,11 @@ function App() {
   );
 }
 createRoot(document.getElementById("root")!).render(
-  window.NosediveAndroid ? <Mobile /> : <App />,
+  "__NOSE_PET__" in window ? (
+    <Pet />
+  ) : window.NosediveAndroid ? (
+    <Mobile />
+  ) : (
+    <App />
+  ),
 );

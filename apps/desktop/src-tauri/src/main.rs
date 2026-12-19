@@ -8,6 +8,7 @@ mod control;
 mod indicator;
 mod nose;
 mod ollama;
+mod pet;
 mod providers;
 #[cfg(all(test, windows))]
 mod smoke;
@@ -116,12 +117,18 @@ fn main() {
     tauri::Builder::default()
         .manage(control::Controller::default())
         .on_window_event(|window, event| {
+            if window.label() != "main" {
+                return;
+            }
             if matches!(
                 event,
                 tauri::WindowEvent::CloseRequested { .. } | tauri::WindowEvent::Destroyed
             ) {
                 use tauri::Manager;
                 window.state::<control::Controller>().stop();
+                if let Some(p) = window.get_webview_window("companion") {
+                    let _ = p.destroy();
+                }
             }
         })
         .manage(Mutex::new(InstantCommands::default()))
@@ -132,6 +139,7 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             preview,
             nose::profile,
+            pet::edge_pet,
             vps::vps_once,
             bridge::bridge_open,
             bridge::bridge_code,

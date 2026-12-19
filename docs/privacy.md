@@ -10,9 +10,10 @@
 | Standard or compact MCP | Synthetic elements and redacted decisions via stdio | No Nosedive listener. The host may share tool output with its provider |
 | Desktop voice | In-memory WAV on release | Local Whisper by default or opt-in OpenAI transcription |
 | Read aloud and calls | Text for speech or microphone audio while connected | Windows, local Kokoro, local Whisper and Ollama, or the selected OpenAI or Gemini service |
-| Nose | Profile files and saved tasks are plain text. Chat history is held in memory | Local profiles go to local chat. Cloud chat receives the current message and recent turns |
+| Nose | Profile files, custom bot settings, saved commands and schedules are plain text. Chat history is held in memory | Local profiles go to local chat. Cloud chat receives the current message and recent turns |
+| Android actions | Selected operation and any entered details | A confirmed intent can pass a search, map query, event title or shared text to the receiving app |
 | USB | Short-lived pairing secrets, submitted text | Android reverse forwarding to loopback and optional authorized Ollama chat |
-| VPS | Selected character, operation and host alias | SSH to the selected host after confirmation |
+| VPS | Selected character, operation and host alias | SSH after confirmation. The server stores the bot ID, schedule times and disk reports. A configured timer can keep writing reports while the client is offline |
 | Windows companion | Cursor position while pending | None |
 | Windows Control | Selected position, executable basename, UI Automation metadata and any replacement in memory. Escape and modifier state plus last-input time for cancellation | Local OS and chosen target app only. That app may send data itself |
 | Local text model | Submitted prompt and optional synthetic command examples | Ollama on 127.0.0.1:11434, with redirects and proxy use disabled |

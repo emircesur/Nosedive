@@ -8,7 +8,17 @@ An open-source desktop assistant built with Rust. English and Turkish commands o
 
 ## Nose
 
-Choose Dash, Pip, Sage, Poppy or Echo. Each profile has editable `heart.md` and `memory.md` files, its own speech preferences, decision route and reusable Windows tasks. [Set up voice, Android, USB and the limited VPS worker](docs/nose.md).
+Start with Nose. Use **+** to add Dash, Pip, Sage, Poppy or Echo, or [design your own bot](docs/media/create-bot.png). Describe its job in your own words. Each bot has its own editable `heart.md` and `memory.md`, voice preferences, decision route and tasks. [Set up schedules, Android, USB and the VPS worker](docs/nose.md).
+
+## Watch a Windows Dive
+
+[Watch the two-window test in MP4](docs/media/dive-windows.mp4). The left side shows disposable Win32 forms. The right side replays the recorded events in the application UI. The test supplied the approvals. Playback is slowed for readability and the marker illustrates the target. This example uses Windows UI Automation with no global mouse input.
+
+```text
+bas Başlat > doğrula Continue | yaz Elif > bas Kaydet > doğrula Continue
+```
+
+In the app you select each window and approve each action. The last step in each section checks for a visible button by name. See [Windows control](docs/windows-control.md) for limits and test instructions.
 
 ## Desktop preview
 
@@ -18,7 +28,7 @@ On Windows, open `nosedive-desktop.exe` with `nosedive.exe` beside it. Review th
 
 For local model access, start Ollama, open **Connections → Ollama** and select an installed model. No subscription is required.
 
-Try [Windows Control](docs/windows-control.md) first in Guide, which marks the selected target. Background uses Windows accessibility for suitable buttons and fields. Drive can move the mouse, click a button or scroll. Keep the target visible. Review each selection, then allow it once or cancel. Double Escape stops pending selections. The CLI and ordinary plans stay in preview. Nose tasks can propose up to six steps in the selected window. Every real operation needs separate approval.
+Try [Windows Control](docs/windows-control.md) first in Guide, which marks the selected target. Background uses Windows accessibility for suitable buttons and fields. Drive can move the mouse, click a button or scroll. Keep the target visible. Review each selection, then allow it once or cancel. Double Escape stops pending selections. The CLI and ordinary plans stay in preview. Nose tasks can propose up to six actions per selected window. Every real operation needs separate approval.
 
 Two stdio MCP profiles are available. Run `nosedive mcp` for five individual tools or `nosedive mcp --compact` for search and batch preview. Both use synthetic data only.
 
@@ -58,7 +68,7 @@ cargo deny check
 
 Install the last tool separately with `cargo install --locked cargo-deny`. Desktop CI targets Windows, macOS and Linux.
 
-The Tauri app has its own lockfiles and is tested separately from CLI CI. On Windows use Node 24, Rust with MSVC and WebView2. Build the frontend before the Rust executable.
+The Tauri app has its own lockfiles. A separate Windows CI job tests the VPS worker, builds the frontend and checks the desktop app. On Windows use Node 24, Rust with MSVC and WebView2. Build the frontend before the Rust executable.
 
 ```sh
 npm ci --prefix apps/desktop

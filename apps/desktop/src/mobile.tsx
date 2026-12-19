@@ -1,3 +1,12 @@
+import { AddBot, Agenda, commands, actions, useJobs } from "./team";
+import { names, roles, template } from "./characters";
+import { Habitat } from "./habitat";
+import {
+  CalendarClock,
+  Plus,
+  Image as Landscape,
+  ChevronLeft,
+} from "lucide-react";
 import { Server } from "./server";
 import { invoke } from "@tauri-apps/api/core";
 import { useState, useEffect, useRef } from "react";
@@ -140,7 +149,28 @@ export function Mobile() {
     [paired, pair] = useState(false),
     [listen, mic] = useState(false),
     [message, show] = useState(""),
-    [role, choose] = useState<Role>(localStorage.role || "dash");
+    [role, choose] = useState<Role>(
+      roles.find((id) => id === localStorage.role) ?? "nose",
+    );
+  const [panel, open] = useState("");
+  const [scene, display] = useState(localStorage.hideScene !== "1");
+  const [detail, describe] = useState("");
+  const { ready } = useJobs();
+  function pick(id: Role) {
+    if (busy) return;
+    if (id !== role) {
+      remember([]);
+      attach(false);
+      edit("");
+      describe("");
+      localStorage.role = id;
+      choose(id);
+    }
+    open("");
+  }
+  function device(op: string, body: string) {
+    post("device", { op, body, lang });
+  }
   const [chatAllowed, permit] = useState(false),
     [chat, toggle] = useState(false),
     [busy, wait] = useState(false),
@@ -283,6 +313,7 @@ export function Mobile() {
     mic(false);
     show("");
     editor(false);
+    open("");
     go(i);
   }
   return (
@@ -290,6 +321,19 @@ export function Mobile() {
       <header>
         <Brand />
         <span className="fill" />
+        {ok && !!ready.length && (
+          <button
+            className="dueNow"
+            disabled={busy}
+            onClick={() => {
+              navigate(1);
+              pick(ready[0].role as Role);
+              open("agenda");
+            }}
+          >
+            {ready.length} · {t ? "Zamanı geldi" : "Due"}
+          </button>
+        )}
         <button className="lang" onClick={() => turkish(!t)}>
           {s.lang}
         </button>
@@ -313,6 +357,7 @@ export function Mobile() {
             onClick={() => {
               localStorage.notice = "1";
               accept(true);
+              navigate(1);
             }}
           >
             {s.start}
@@ -365,6 +410,7 @@ export function Mobile() {
               )}
               {chat ? (
                 <div className="messages">
+                  <div className="mobileName">{names[role]}</div>
                   <div className="bubble">
                     {t
                       ? "Bu oturumda mesajların PC'deki Ollama'ya gider."
@@ -444,7 +490,7 @@ export function Mobile() {
               <footer>
                 <ShieldCheck size={15} />
                 {chat
-                  ? "Nose · " + role
+                  ? "Nose · " + names[role]
                   : t
                     ? "Yalnızca önizleme"
                     : "Preview only"}
@@ -453,65 +499,115 @@ export function Mobile() {
               </footer>
             </>
           ) : tab === 1 ? (
-            <section className="page">
+            <section className={"page mobileNose theme-" + template(role)}>
               {editing ? (
                 <Editor role={role} tr={t} close={() => editor(false)} />
+              ) : panel ? (
+                <>
+                  <button className="small backTeam" onClick={() => open("")}>
+                    <ChevronLeft size={16} />
+                    {t ? "Geri" : "Back"}
+                  </button>
+                  {panel === "add" ? (
+                    <AddBot tr={t} add={pick} />
+                  ) : (
+                    <Agenda role={role} tr={t} phone start={device} />
+                  )}
+                </>
               ) : (
                 <>
                   <div className="noseHeader">
-                    <h1>Nose</h1>
+                    <h1>{names[role]}</h1>
                     <span className="fill" />
+                    <button
+                      className="icon toggleScene"
+                      aria-label={t ? "Manzara" : "Scenery"}
+                      aria-pressed={scene}
+                      onClick={() => {
+                        display(!scene);
+                        localStorage.hideScene = scene ? "1" : "0";
+                      }}
+                    >
+                      <Landscape size={19} />
+                    </button>
+                    <button
+                      className="icon"
+                      disabled={busy}
+                      aria-label={t ? "Bot ekle" : "Add bot"}
+                      onClick={() => open("add")}
+                    >
+                      <Plus size={22} />
+                    </button>
+                  </div>
+                  {scene && (
+                    <Habitat
+                      role={role}
+                      tr={t}
+                      state={busy ? "thinking" : "idle"}
+                    />
+                  )}
+                  <Faces tr={t} role={role} choose={pick} />
+                  <div className="row">
                     <button className="small" onClick={() => editor(true)}>
                       {t ? "Karakter ve hafıza" : "Profile & memory"}
                     </button>
+                    <button className="small" onClick={() => open("agenda")}>
+                      <CalendarClock size={16} />
+                      {t ? "Zamanla" : "Schedule"}
+                    </button>
                   </div>
-                  <Faces
-                    tr={t}
-                    role={role}
-                    choose={(id) => {
-                      if (busy) return;
-                      remember([]);
-                      attach(false);
-                      localStorage.role = id;
-                      choose(id);
-                    }}
-                  />
-                  <button
-                    className="primary"
-                    onClick={() =>
-                      speak(
-                        t
-                          ? "Merhaba, benim adım Nose."
-                          : "Hi, my name is Nose.",
-                      )
-                    }
-                  >
-                    {t ? "Sesi dene" : "Test voice"}
-                  </button>
-                  {choice()}
+                  {paired && chatAllowed && (
+                    <button
+                      className="primary"
+                      disabled={busy}
+                      onClick={() => {
+                        navigate(0);
+                        toggle(true);
+                        edit("");
+                      }}
+                    >
+                      {t ? "Mesaj yaz" : "Send message"}
+                    </button>
+                  )}
+                  <div className="row">
+                    {choice()}
+                    <span className="fill" />
+                    <button
+                      className="small"
+                      onClick={() =>
+                        speak(
+                          (t ? "Merhaba, benim adım " : "Hi, my name is ") +
+                            names[role] +
+                            ".",
+                        )
+                      }
+                    >
+                      {t ? "Sesi dene" : "Test voice"}
+                    </button>
+                  </div>
                   <strong>
                     {t ? "Bu telefonda aç" : "Open on this phone"}
                   </strong>
+                  <input
+                    className="field"
+                    value={detail}
+                    maxLength={512}
+                    onChange={(e) => describe(e.target.value)}
+                    placeholder={
+                      t
+                        ? "Yer, arama, metin veya etkinlik adı"
+                        : "Place, query, text or event title"
+                    }
+                  />
                   <div className="commandList">
-                    {["wifi", "sound", "calendar"].map((op, i) => (
+                    {commands.map((op, i) => (
                       <button
-                        key={op}
                         className="small"
-                        onClick={() => post("device", { op })}
+                        key={op}
+                        disabled={i >= 3 && !detail.trim()}
+                        onClick={() => device(op, detail)}
                       >
-                        {
-                          (t
-                            ? [
-                                "Wi-Fi ayarları",
-                                "Ses ayarları",
-                                "Bugünün takvimi",
-                              ]
-                            : [
-                                "Wi-Fi settings",
-                                "Sound settings",
-                                "Today's calendar",
-                              ])[i]
-                        }
+                        {actions(t)[i]}
                       </button>
                     ))}
                   </div>
