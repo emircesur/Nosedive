@@ -557,6 +557,9 @@ fn live_session() {
     thread::sleep(Duration::from_millis(150));
     assert_eq!(CLICKS.load(Ordering::SeqCst), 1);
     CLICKS.store(0, Ordering::SeqCst);
+    // The button renames itself after a click.
+    // SAFETY: restores the fixture text.
+    unsafe { SetWindowTextW(ui.button, w!("Nosedive test button")) };
     let log = live(&ui, &rules("now"), &["deneme rutinini çalıştır"]);
     let steps = log.iter().filter(|e| e["state"] == "routine").count();
     assert_eq!((steps, last(&log)), (2, ("done", "")), "{log:?}");
