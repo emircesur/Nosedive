@@ -2,7 +2,7 @@
 //! consent it needs. Nothing here touches the desktop, so every rule runs in tests.
 use super::sight::Sight;
 use nosedive_core::command::validate;
-use serde_json::Value;
+use serde_json::{Value, json};
 use std::time::Duration;
 
 pub type Result<T> = std::result::Result<T, &'static str>;
@@ -1218,11 +1218,68 @@ impl Policy {
 }
 
 /// What the model may answer. The app rebuilds the action from it and rates it again.
+#[derive(Debug, PartialEq)]
 pub enum Choice {
     Act(Intent, Option<usize>),
     Say(String),
 }
 /// Actions that only exist while the model sees a picture.
+/// Services without a fixed answer format mix up fields that mean the same. A button they
+/// saw but that has no id becomes a click at its position. Nothing here lowers a risk.
+fn mend(raw: &Value, controls: &[Value], sight: Option<&Sight>) -> Value {
+    let mut raw = raw.clone();
+    if !raw.is_object() {
+        return raw;
+    }
+    for name in ["id", "x", "y", "to_x", "to_y"] {
+        let number = match &raw[name] {
+            Value::Null => Some(0.0),
+            Value::String(s) => s.trim().parse().ok(),
+            Value::Number(n) => n.as_f64(),
+            _ => None,
+        };
+        if let Some(n) = number.filter(|n| (0.0..1e6).contains(n)) {
+            raw[name] = json!(n.round() as u64);
+        }
+    }
+    if raw["text"].is_null() {
+        raw["text"] = json!("");
+    }
+    if raw["harm"].is_null() {
+        // Left out, so the person is asked.
+        raw["harm"] = json!("send");
+    }
+    let listed = raw["id"]
+        .as_u64()
+        .is_some_and(|i| i > 0 && i <= controls.len() as u64);
+    let placed = raw["x"] != 0 || raw["y"] != 0;
+    let text = raw["text"].as_str().unwrap_or("").trim().to_owned();
+    if raw["do"] == "press" && !listed && !text.is_empty() {
+        let labels = controls.iter().map(|c| c["label"].as_str().unwrap_or(""));
+        if let Ok(i) = matching(&text, labels) {
+            raw["id"] = json!(i + 1);
+        } else if sight.is_some() && placed {
+            raw["do"] = json!("click");
+        }
+    } else if raw["do"] == "click" && listed && !placed {
+        raw["do"] = json!("press");
+    }
+    raw
+}
+/// Tells the model why its answer could not be used.
+pub fn hint(reason: &str, sees: bool) -> String {
+    let what = match reason {
+        "covered" => "that place is hidden behind something else",
+        "notfound" => "no listed control has that id",
+        _ => "the answer did not follow the format",
+    };
+    let how = if sees {
+        "Press needs a listed id. If the target is in the screenshot without an id, use click with its x,y and put its name into text."
+    } else {
+        "Press needs a listed id."
+    };
+    format!("Your last answer could not be used: {what}. {how}")
+}
 fn seen(raw: &Value, sight: Option<&Sight>) -> Result<Option<Intent>> {
     let touch = match raw["do"].as_str().ok_or("invalid")? {
         "click" => Some(Touch::Click),
@@ -1273,6 +1330,7 @@ pub fn choice(
     controls: &[Value],
     sight: Option<&Sight>,
 ) -> Result<Choice> {
+    let raw = &mend(raw, controls, sight);
     if let Some(intent) = seen(raw, sight)? {
         return Ok(Choice::Act(intent, None));
     }
@@ -1355,6 +1413,7 @@ pub enum Move {
     Finish(String),
 }
 pub fn step(raw: &Value, said: &str, controls: &[Value], sight: Option<&Sight>) -> Result<Move> {
+    let raw = &mend(raw, controls, sight);
     if let Some(intent) = seen(raw, sight)? {
         return Ok(Move::Act(intent, None, false));
     }
@@ -1457,7 +1516,6 @@ pub fn followable(label: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use serde_json::json;
     fn press(s: &str) -> Option<Intent> {
         Some(Intent::Press(s.into()))
     }
@@ -1888,6 +1946,47 @@ mod tests {
         for s in ["Sign in", "Sepete ekle", "Download", "Üye ol", "Öde", "a"] {
             assert!(!followable(s), "{s}");
         }
+    }
+    #[test]
+    fn answers_in_a_slightly_different_form_still_work() {
+        let sight = crate::control::sight::tests::sample();
+        let controls = [
+            json!({"id":1,"kind":"button","label":"Billing"}),
+            json!({"id":2,"kind":"button","label":"Last 30 days"}),
+        ];
+        let ask = |v: Value, sight| choice(&v, "7 günlük kullanımımı göster", &controls, sight);
+        // Seen in the picture, but not in the list of controls.
+        let menu = json!({"do":"press","id":0,"text":"Last 7 days","x":600,"y":300,"harm":"none"});
+        let Ok(Choice::Act(Intent::Point(p), None)) = ask(menu.clone(), Some(&sight)) else {
+            panic!()
+        };
+        assert_eq!((p.touch, p.label.as_str()), (Touch::Click, "Last 7 days"));
+        assert_eq!(ask(menu, None), Err("notfound"));
+        // The name of a listed one is enough.
+        assert_eq!(
+            ask(json!({"do":"press","text":"Last 30 days"}), None),
+            Ok(Choice::Act(Intent::Press("Last 30 days".into()), Some(1)))
+        );
+        assert_eq!(
+            ask(
+                json!({"do":"click","id":"1","text":"","x":0,"y":0}),
+                Some(&sight)
+            ),
+            Ok(Choice::Act(Intent::Press("Billing".into()), Some(0)))
+        );
+        // Without a word about harm the person decides.
+        let Ok(Choice::Act(i, _)) = ask(
+            json!({"do":"click","text":"Menu","x":600.4,"y":"300"}),
+            Some(&sight),
+        ) else {
+            panic!()
+        };
+        assert_eq!(risk(&i, "Menu", "a.exe", ""), Risk::High);
+        assert_eq!(ask(json!("press"), None), Err("invalid"));
+        assert_eq!(
+            ask(json!({"do":"press","id":9,"text":""}), None),
+            Err("notfound")
+        );
     }
     #[test]
     fn places_and_keys_need_a_picture_and_keep_their_rules() {

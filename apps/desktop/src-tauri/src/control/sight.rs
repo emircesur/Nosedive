@@ -142,9 +142,11 @@ impl Sight {
     /// A position from the model as a place on the screen. Hidden parts cannot be chosen.
     pub fn place(&self, x: u64, y: u64) -> Result<(i32, i32)> {
         let (gw, gh) = (u64::from(self.grid.0), u64::from(self.grid.1));
-        if x >= gw || y >= gh {
+        if x > gw || y > gh {
             return Err("invalid");
         }
+        // The far edge belongs to the picture too.
+        let (x, y) = (x.min(gw - 1), y.min(gh - 1));
         let (w, h) = self.pixels.dimensions();
         let px = ((2 * x + 1) * u64::from(w) / (2 * gw)) as u32;
         let py = ((2 * y + 1) * u64::from(h) / (2 * gh)) as u32;
@@ -211,7 +213,11 @@ pub(super) mod tests {
         let (w, h) = sight.grid;
         let (x, y) = sight.place(u64::from(w) / 2, u64::from(h) / 2).unwrap();
         assert!((x - 860).abs() <= 2 && (y - 590).abs() <= 2, "{x} {y}");
-        assert_eq!(sight.place(u64::from(w), 0), Err("invalid"));
+        assert_eq!(
+            sight.place(u64::from(w), 0),
+            sight.place(u64::from(w) - 1, 0)
+        );
+        assert_eq!(sight.place(u64::from(w) + 1, 0), Err("invalid"));
         sight.grid = (1000, 1000);
         let (x, y) = sight.place(999, 999).unwrap();
         assert!(SCREEN.holds((x, y)) && x > 1815 && y > 1125);

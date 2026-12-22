@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.3.1
+
+Live mode works better with DeepSeek and MiMo, and models are easier to choose.
+
+- Buttons that a model sees in the picture but that have no readable name now get clicked. Before, some answers ended with "Nothing with that name is visible".
+- If a model's answer cannot be used, it gets one more try and is told why.
+- The API page lists the models your key can use and says which ones see the screen. Changing the model no longer needs the key again.
+- When a model cannot see the screen and misses a button, Nosedive says so.
+
 ## 0.3.0
 
 Talk to your computer and watch it happen. Windows x64, unsigned preview.

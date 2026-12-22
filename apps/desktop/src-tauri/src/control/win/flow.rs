@@ -1611,7 +1611,7 @@ impl Worker<'_> {
                     if mistakes < 3 =>
                 {
                     mistakes += 1;
-                    last = format!("that answer was not a valid step: {reason}");
+                    last = spoken::hint(reason, self.sight.is_some());
                     continue;
                 }
                 Err(reason) => return Err(reason),
@@ -1762,9 +1762,23 @@ impl Worker<'_> {
         let scene = describe(&items);
         let image = self.see(turn, false)?;
         let data = json!({"sentence":heard,"earlier":self.talk,"app":app,"controls":scene,"screenshot":self.screenshot()});
-        let answer = brain.understand(data, image.as_deref(), &|| self.session.current(turn))?;
-        self.session.current(turn)?;
-        match spoken::choice(&answer, heard, &scene, self.sight.as_ref())? {
+        let ask = |data: Value| {
+            let answer =
+                brain.understand(data, image.as_deref(), &|| self.session.current(turn))?;
+            self.session.current(turn)?;
+            spoken::choice(&answer, heard, &scene, self.sight.as_ref())
+        };
+        let mut found = ask(data.clone());
+        // One more try, now knowing what was wrong. Nothing has happened yet.
+        if let Err(reason @ ("invalid" | "notfound" | "covered")) = found {
+            let mut data = data;
+            data["problem"] = json!(format!(
+                "{} If something has to be opened first, use task.",
+                spoken::hint(reason, self.sight.is_some())
+            ));
+            found = ask(data);
+        }
+        match found? {
             Choice::Say(text) => {
                 self.talk.push(format!("User: {heard}"));
                 self.talk.push(format!("Assistant: {text}"));

@@ -34,6 +34,16 @@ impl Keys {
         *self.0.lock().map_err(|_| "busy")? = Some(current);
         Ok(())
     }
+    /// Another model of the same service, with the key that is already there.
+    fn switch(&self, id: &str, model: &str) -> Result<()> {
+        let mut current = self.0.lock().map_err(|_| "busy")?;
+        let old = current.as_ref().ok_or("key")?;
+        if destination(id)?.1 != old.endpoint {
+            return Err("destination");
+        }
+        *current = Some(Connection::new(id, model.to_owned(), old.key.clone())?);
+        Ok(())
+    }
     pub(crate) fn clear(&self) -> Result<()> {
         *self.0.lock().map_err(|_| "busy")? = None;
         Ok(())
@@ -75,21 +85,34 @@ fn destination(id: &str) -> Result<(Vendor, &'static str)> {
     })
 }
 
+fn valid_model(vendor: Vendor, model: &str) -> bool {
+    let prefix = match vendor {
+        Vendor::Claude => "claude-",
+        Vendor::DeepSeek => "deepseek-",
+        _ => "mimo-",
+    };
+    model.starts_with(prefix)
+        && model.len() > prefix.len()
+        && model.len() <= 96
+        && model
+            .bytes()
+            .all(|c| c.is_ascii_alphanumeric() || b"._-".contains(&c))
+}
+/// Models that take pictures, from each service's own documentation.
+fn pictures(vendor: Vendor, model: &str) -> bool {
+    match vendor {
+        Vendor::Claude => true,
+        Vendor::DeepSeek => model == "deepseek-flash" || model.contains("vision"),
+        Vendor::MiMo | Vendor::Plan => {
+            model.starts_with("mimo-v2.6") || model.contains("omni") || model == "mimo-v2.5"
+        }
+    }
+}
+
 impl Connection {
     fn new(id: &str, model: String, key: String) -> Result<Self> {
         let (vendor, endpoint) = destination(id)?;
-        let prefix = match vendor {
-            Vendor::Claude => "claude-",
-            Vendor::DeepSeek => "deepseek-",
-            _ => "mimo-",
-        };
-        if !model.starts_with(prefix)
-            || model.len() <= prefix.len()
-            || model.len() > 96
-            || !model
-                .bytes()
-                .all(|c| c.is_ascii_alphanumeric() || b"._-".contains(&c))
-        {
+        if !valid_model(vendor, &model) {
             return Err("model");
         }
         let valid = match vendor {
@@ -124,16 +147,60 @@ impl Connection {
         payload
     }
 
-    /// Models that take pictures, from each service's own documentation.
     #[cfg_attr(not(windows), allow(dead_code))]
     pub(crate) fn sees(&self) -> bool {
-        let model = self.model.as_str();
-        match self.vendor {
-            Vendor::Claude => true,
-            Vendor::DeepSeek => model == "deepseek-flash" || model.contains("vision"),
-            Vendor::MiMo | Vendor::Plan => {
-                model.starts_with("mimo-v2.6") || model.contains("omni") || model == "mimo-v2.5"
-            }
+        pictures(self.vendor, &self.model)
+    }
+    /// The models this key can use, as the service lists them.
+    fn models(&self) -> Result<Vec<String>> {
+        let address = match self.vendor {
+            Vendor::Claude => "https://api.anthropic.com/v1/models?limit=100".into(),
+            _ => self.endpoint.replace("/chat/completions", "/models"),
+        };
+        let mut res = self
+            .signed(crate::chat::http().get(address))
+            .call()
+            .map_err(|e| match e {
+                ureq::Error::StatusCode(401 | 403) => "access",
+                _ => "request",
+            })?;
+        if !res.status().is_success() {
+            return Err("request");
+        }
+        let list: Value = res
+            .body_mut()
+            .with_config()
+            .limit(1 << 20)
+            .read_json()
+            .map_err(|_| "request")?;
+        Ok(self.usable(&list))
+    }
+    /// Text models only. Speech models share the list on some services.
+    fn usable(&self, list: &Value) -> Vec<String> {
+        let mut found: Vec<String> = list["data"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|m| m["id"].as_str())
+            .filter(|m| valid_model(self.vendor, m))
+            .filter(|m| {
+                !["tts", "asr", "audio", "embed"]
+                    .iter()
+                    .any(|w| m.contains(w))
+            })
+            .map(str::to_owned)
+            .take(60)
+            .collect();
+        found.dedup();
+        found
+    }
+    fn signed<B>(&self, request: ureq::RequestBuilder<B>) -> ureq::RequestBuilder<B> {
+        if self.vendor == Vendor::Claude {
+            request
+                .header("x-api-key", &self.key)
+                .header("anthropic-version", "2026-10-21")
+        } else {
+            request.header("Authorization", format!("Bearer {}", self.key))
         }
     }
     fn form(&self, form: &Form<'_>) -> Value {
@@ -154,7 +221,7 @@ impl Connection {
         }
         // These services promise valid JSON but no schema, so the prompt carries it.
         let system = format!(
-            "{}\nReturn only one JSON object that follows this JSON schema:\n{}",
+            "{}\nReturn only one JSON object with every field of this JSON schema:\n{}",
             form.system,
             form.plain_schema()
         );
@@ -195,14 +262,7 @@ impl Connection {
         check: Check<'_>,
         emit: impl FnMut(&str) -> Result<()>,
     ) -> Result<String> {
-        let request = crate::chat::http().post(self.endpoint);
-        let request = if self.vendor == Vendor::Claude {
-            request
-                .header("x-api-key", &self.key)
-                .header("anthropic-version", "2026-10-21")
-        } else {
-            request.header("Authorization", format!("Bearer {}", self.key))
-        };
+        let request = self.signed(crate::chat::http().post(self.endpoint));
         let mut res = request.send_json(payload).map_err(|e| match e {
             ureq::Error::StatusCode(401 | 403) => "access",
             ureq::Error::StatusCode(429 | 402) => "quota",
@@ -289,6 +349,32 @@ pub fn use_key(
     key: String,
 ) -> Result<()> {
     keys.set(&provider, &model, &key)
+}
+
+/// Another model with the key that is already in memory.
+#[tauri::command]
+pub fn use_model(keys: tauri::State<'_, Keys>, provider: String, model: String) -> Result<()> {
+    keys.switch(&provider, &model)
+}
+
+/// Which of these models take pictures.
+#[tauri::command]
+pub fn models_see(provider: String, models: Vec<String>) -> Result<Vec<bool>> {
+    let vendor = destination(&provider)?.0;
+    Ok(models.iter().map(|m| pictures(vendor, m)).collect())
+}
+
+/// Asks the service for its models. This costs nothing.
+#[tauri::command]
+pub async fn key_models(
+    keys: tauri::State<'_, Keys>,
+    provider: String,
+    model: String,
+) -> Result<Vec<String>> {
+    let current = keys.current(&provider, &model)?;
+    tauri::async_runtime::spawn_blocking(move || current.models())
+        .await
+        .map_err(|_| "worker")?
 }
 
 #[tauri::command]
@@ -426,6 +512,23 @@ mod tests {
             let url = &body["messages"][1]["content"][0]["image_url"]["url"];
             assert_eq!(url, "data:image/jpeg;base64,QUJD");
         }
+    }
+    #[test]
+    fn the_model_changes_without_the_key() {
+        let keys = Keys::default();
+        assert_eq!(keys.switch("deepseek", "deepseek-flash"), Err("key"));
+        keys.set("deepseek", "deepseek-v4-pro", "sk-example-only")
+            .unwrap();
+        assert!(!keys.current("deepseek", "deepseek-v4-pro").unwrap().sees());
+        keys.switch("deepseek", "deepseek-flash").unwrap();
+        let now = keys.current("deepseek", "deepseek-flash").unwrap();
+        assert!(now.sees() && now.key == "sk-example-only");
+        // The key never moves to another service.
+        assert_eq!(keys.switch("mimo", "mimo-v2.6-pro"), Err("destination"));
+        assert_eq!(keys.switch("deepseek", "gpt-5"), Err("model"));
+        let list = json!({"data":[{"id":"deepseek-flash"},{"id":"deepseek-tts-1"},{"id":"other"},{"id":7}]});
+        assert_eq!(now.usable(&list), ["deepseek-flash"]);
+        assert!(now.usable(&json!({"error":"x"})).is_empty());
     }
     #[test]
     fn a_refusal_is_named() {

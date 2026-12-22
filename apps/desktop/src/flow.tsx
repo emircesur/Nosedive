@@ -324,6 +324,7 @@ export function Flow({
   );
   const [stage, enter] = useState<"off" | "picking" | "on">("off");
   /** What the running session can see. Null until it says so. */
+  const blindModel = useRef(false);
   const [sight, look] = useState<{ able: boolean; on: boolean } | null>(null);
   const [place, locate] = useState({ app: "", title: "" });
   const [previous, remember] = useState(met.last);
@@ -408,6 +409,7 @@ export function Flow({
     }
     if (e.state === "sight") {
       look({ able: !!e.able, on: !!e.on });
+      blindModel.current = !e.able;
       return;
     }
     if (e.state === "stopped") {
@@ -421,7 +423,17 @@ export function Flow({
       log(named(e), "ok");
       show(null);
     } else if (e.state === "failed") {
-      const why = say(reasons[e.reason ?? ""] ?? reasons.unsupported);
+      const blind =
+        mind &&
+        blindModel.current &&
+        ["notfound", "noname"].includes(e.reason ?? "");
+      const why =
+        say(reasons[e.reason ?? ""] ?? reasons.unsupported) +
+        (blind
+          ? tr
+            ? ` ${mind.model} ekranı göremiyor. Bağlantılar bölümünden görebilen bir model seç.`
+            : ` ${mind.model} cannot see the screen. Choose one that can in Connections.`
+          : "");
       add("failed", why);
       log("", why);
       show(null);
@@ -457,6 +469,7 @@ export function Flow({
     notify("");
     write([]);
     look(null);
+    blindModel.current = false;
     hear("");
     mute(false);
     began(Date.now());
