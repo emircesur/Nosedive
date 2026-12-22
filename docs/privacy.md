@@ -9,16 +9,17 @@
 | Bench and replay | Local fixtures and timing records | None |
 | Standard or compact MCP | Synthetic elements and redacted decisions via stdio | No Nosedive listener. The host may share tool output with its provider |
 | Desktop voice | In-memory WAV on release | Local Whisper by default or opt-in OpenAI transcription |
-| Read aloud and calls | Text for speech or microphone audio while connected | Windows, local Kokoro, local Whisper and Ollama, or the selected OpenAI or Gemini service |
+| Read aloud and calls | Text for speech or microphone audio while connected | Windows, local Kokoro, local Whisper with the chat model you connected as text, or the selected OpenAI or Gemini service |
 | Nose | Profile files, custom bot settings, saved commands and schedules are plain text. Chat history is held in memory | Local profiles go to local chat. Cloud chat receives the current message and recent turns |
 | Android actions | Selected operation and any entered details | A confirmed intent can pass a search, map query, event title or shared text to the receiving app |
-| USB | Short-lived pairing secrets, submitted text | Android reverse forwarding to loopback and optional authorized Ollama chat |
+| USB | Short-lived pairing secrets, submitted text | Android reverse forwarding to loopback and optional authorized chat with the model you connected on the PC |
 | VPS | Selected character, operation and host alias | SSH after confirmation. The server stores the bot ID, schedule times and disk reports. A configured timer can keep writing reports while the client is offline |
 | Windows companion | Cursor position while pending | None |
 | Windows Control | Selected position, executable basename, UI Automation metadata and any replacement in memory. Escape and modifier state plus last-input time for cancellation | Local OS and chosen target app only. That app may send data itself |
-| Live mode | Spoken audio of each sentence, names of visible controls, window titles and the focused field's name in memory. For buttons such as "Yes", the static text next to them. Optional activity history in plain text, up to 300 entries | Whisper on this computer or opt-in OpenAI transcription. Names and sentences go to the selected Ollama model only |
+| Live mode | Spoken audio of each sentence, names of visible controls, window titles and the focused field's name in memory. For buttons such as "Yes", the static text next to them. Optional activity history in plain text, up to 300 entries | Whisper on this computer or opt-in OpenAI transcription. Names and sentences go to the model you connected: Ollama on this computer, or the cloud service shown before you start |
+| Pictures of a window | One picture of the window in front per step or free sentence, or a small area around the pointer for a button without a name. Memory only. Other programs and password fields are painted gray, everything else in that window is visible | The same model, if it takes pictures and **Look at the screen** is on |
 | Hey Nose, optional | Every sentence near the microphone while the app runs, in memory. Dropped unless it starts with the phrase | Local Whisper only |
-| Web research | Text, title, address and link names of the pages it opens, in memory | Your topic goes to DuckDuckGo, Google or Bing in your own browser. A question about a button sends its name and the app's name. Page text goes to the selected Ollama model only. Saved answers are text files in `Documents\Nosedive` |
+| Web research | Text, title, address and link names of the pages it opens, in memory | Your topic goes to DuckDuckGo, Google or Bing in your own browser. A question about a button sends its name and the app's name. Page text goes to the model you connected. Saved answers are text files in `Documents\Nosedive` |
 | Local text model | Submitted prompt and optional synthetic command examples | Ollama on 127.0.0.1:11434, with redirects and proxy use disabled |
 | ChatGPT sign-in | Random app host ID, registered client ID and account subject hash on disk, access token in memory | Browser authorization, loopback callback, token exchange, public keys and model list |
 | Model prompt | Submitted text, system instructions, model ID and optional synthetic plan examples | Selected service only, using its session token or API key |

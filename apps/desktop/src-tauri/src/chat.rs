@@ -1,5 +1,8 @@
 //! Sign in with ChatGPT for open-source clients. Credentials never cross the webview boundary.
-use crate::turn::{Turn, Turns};
+use crate::{
+    brain::{Check, Form},
+    turn::Turns,
+};
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD as BASE};
 use jsonwebtoken::{Algorithm, DecodingKey, Validation, decode, decode_header, jwk::JwkSet};
 use serde_json::{Value, json};
@@ -30,7 +33,38 @@ type Result<T> = std::result::Result<T, &'static str>;
 struct Credentials {
     access: String,
     expires: Instant,
-    models: Vec<String>,
+    models: Vec<Offer>,
+}
+/// One model of the account's own list.
+#[derive(Clone)]
+struct Offer {
+    slug: String,
+    sees: bool,
+    /// Offers a low thinking effort.
+    quick: bool,
+}
+impl Offer {
+    fn read(entry: &Value) -> Option<Self> {
+        let has = |field: &str, key: Option<&str>, wanted: &str| {
+            entry[field].as_array().map(|list| {
+                list.iter()
+                    .any(|v| key.map_or(v, |k| &v[k]).as_str() == Some(wanted))
+            })
+        };
+        Some(Self {
+            slug: entry["slug"].as_str()?.to_owned(),
+            // Listed models take pictures unless the list says otherwise.
+            sees: has("input_modalities", None, "image").unwrap_or(true),
+            quick: has("supported_reasoning_levels", Some("effort"), "low").unwrap_or(false),
+        })
+    }
+}
+/// Permission for one request.
+pub(crate) struct Access {
+    token: String,
+    model: String,
+    pub(crate) sees: bool,
+    quick: bool,
 }
 #[derive(Default)]
 struct Inner {
@@ -39,6 +73,77 @@ struct Inner {
 }
 #[derive(Clone, Default)]
 pub struct Account(Arc<Mutex<Inner>>);
+impl Account {
+    pub(crate) fn token(&self, model: &str) -> Result<Access> {
+        let inner = self.0.lock().map_err(|_| "busy")?;
+        let auth = inner.current.as_ref().ok_or("login")?;
+        let offer = auth.models.iter().find(|m| m.slug == model);
+        let offer = offer
+            .filter(|_| Instant::now() < auth.expires)
+            .ok_or("login")?;
+        Ok(Access {
+            token: auth.access.clone(),
+            model: offer.slug.clone(),
+            sees: offer.sees,
+            quick: offer.quick,
+        })
+    }
+}
+impl Access {
+    pub(crate) fn ask(
+        &self,
+        text: &str,
+        instructions: &str,
+        check: Check<'_>,
+        emit: impl FnMut(&str) -> Result<()>,
+    ) -> Result<String> {
+        self.send(
+            json!({"model":self.model,"stream":true,"store":false,"instructions":instructions,
+                "input":[{"role":"user","content":text}]}),
+            check,
+            emit,
+        )
+    }
+    #[cfg_attr(not(windows), allow(dead_code))]
+    pub(crate) fn fill(&self, form: &Form<'_>, check: Check<'_>) -> Result<String> {
+        self.send(self.form(form), check, |_| Ok(()))
+    }
+    fn form(&self, form: &Form<'_>) -> Value {
+        let mut content = Vec::new();
+        if let Some(url) = form.picture() {
+            content.push(json!({"type":"input_image","image_url":url,"detail":"high"}));
+        }
+        content.push(json!({"type":"input_text","text":form.data.to_string()}));
+        let mut body = json!({"model":self.model,"stream":true,"store":false,"instructions":form.system,
+            "text":{"format":{"type":"json_schema","name":"step","strict":true,"schema":form.plain_schema()}},
+            "input":[{"role":"user","content":content}]});
+        if self.quick {
+            body["reasoning"] = json!({"effort":"low"});
+        }
+        body
+    }
+    fn send(
+        &self,
+        body: Value,
+        check: Check<'_>,
+        emit: impl FnMut(&str) -> Result<()>,
+    ) -> Result<String> {
+        let mut res = http()
+            .post(format!("{API}/responses"))
+            .header("Authorization", format!("Bearer {}", self.token))
+            .send_json(body)
+            .map_err(|e| match e {
+                ureq::Error::StatusCode(401 | 403) => "login",
+                ureq::Error::StatusCode(429 | 402) => "quota",
+                ureq::Error::StatusCode(400 | 404) => "model",
+                _ => "request",
+            })?;
+        if !res.status().is_success() {
+            return Err("request");
+        }
+        read_answer(res.body_mut().as_reader(), check, emit)
+    }
+}
 
 pub(super) fn http() -> &'static ureq::Agent {
     static SHARED: std::sync::OnceLock<ureq::Agent> = std::sync::OnceLock::new();
@@ -280,11 +385,14 @@ fn authorize(folder: PathBuf, state: Account, generation: u64, new_account: bool
         .limit(4 * 1024 * 1024)
         .read_json()
         .map_err(|_| "catalog")?;
-    let models: Vec<Value> = catalog["models"]
+    let listed: Vec<&Value> = catalog["models"]
         .as_array()
         .ok_or("catalog")?
         .iter()
         .filter(|m| m["visibility"] == "list" && m["slug"].is_string())
+        .collect();
+    let models: Vec<Value> = listed
+        .iter()
         .map(|m| json!({"slug":m["slug"],"name":m["display_name"]}))
         .collect();
     if models.is_empty() {
@@ -302,10 +410,7 @@ fn authorize(folder: PathBuf, state: Account, generation: u64, new_account: bool
     inner.current = Some(Credentials {
         access,
         expires: Instant::now() + Duration::from_secs(expiry),
-        models: models
-            .iter()
-            .filter_map(|m| m["slug"].as_str().map(String::from))
-            .collect(),
+        models: listed.into_iter().filter_map(Offer::read).collect(),
     });
     Ok(json!(models))
 }
@@ -338,12 +443,12 @@ pub fn sign_out(account: tauri::State<'_, Account>) -> Result<()> {
 
 fn read_answer(
     input: impl Read,
-    turn: &Turn,
-    progress: Option<&tauri::ipc::Channel<String>>,
+    check: Check<'_>,
+    mut emit: impl FnMut(&str) -> Result<()>,
 ) -> Result<String> {
     let mut answer = String::new();
     for line in BufReader::new(input.take(2 * 1024 * 1024)).lines() {
-        turn.check()?;
+        check()?;
         let line = line.map_err(|_| "stream")?;
         let Some(payload) = line.strip_prefix("data:") else {
             continue;
@@ -353,10 +458,9 @@ fn read_answer(
             Some("response.output_text.delta") => {
                 let delta = data["delta"].as_str().ok_or("stream")?;
                 answer.push_str(delta);
-                if let Some(channel) = progress {
-                    channel.send(delta.to_owned()).map_err(|_| "cancel")?
-                }
+                emit(delta)?;
             }
+            Some("response.refusal.delta") => return Err("refused"),
             Some("response.completed") if !answer.trim().is_empty() => return Ok(answer),
             Some("response.incomplete") => return Err("incomplete"),
             Some("error" | "response.failed") => return Err("stream"),
@@ -381,27 +485,24 @@ pub async fn ask(
     if text.trim().is_empty() || text.len() > 4096 {
         return Err("size");
     }
-    let token = {
-        let inner = account.0.lock().map_err(|_| "busy")?;
-        let auth = inner.current.as_ref().ok_or("login")?;
-        if Instant::now() >= auth.expires || !auth.models.contains(&model) {
-            return Err("login");
-        }
-        auth.access.clone()
-    };
+    let access = account.token(&model)?;
     let turn = turns.begin();
-    tauri::async_runtime::spawn_blocking(move||{
-        let mut res=http().post(format!("{API}/responses")).header("Authorization",format!("Bearer {token}"))
-            .send_json(json!({"model":model,"stream":true,"store":false,"instructions":crate::providers::instructions(plan),"input":[{"role":"user","content":text}]})).map_err(|e|match e{
-                ureq::Error::StatusCode(401|403)=>"login",
-                ureq::Error::StatusCode(429|402)=>"quota",
-                ureq::Error::StatusCode(400|404)=>"model",
-                _=>"request",
-            })?;
-        if !res.status().is_success(){return Err("request")}
-        let output=read_answer(res.body_mut().as_reader(),&turn,(!plan).then_some(&progress))?;
-        crate::providers::finish(output,plan)
-    }).await.map_err(|_|"worker")?
+    tauri::async_runtime::spawn_blocking(move || {
+        let output = access.ask(
+            &text,
+            &crate::providers::instructions(plan),
+            &|| turn.check(),
+            |chunk| {
+                if !plan {
+                    progress.send(chunk.to_owned()).map_err(|_| "cancel")?
+                }
+                Ok(())
+            },
+        )?;
+        crate::providers::finish(output, plan)
+    })
+    .await
+    .map_err(|_| "worker")?
 }
 
 #[cfg(test)]
@@ -440,17 +541,48 @@ mod tests {
     }
     #[test]
     fn no_partial_success() {
-        let turn = Turns::default().begin();
+        let fine = || Ok(());
         let delta = "data: {\"type\":\"response.output_text.delta\",\"delta\":\"Hi\"}\n";
-        assert!(read_answer(delta.as_bytes(), &turn, None).is_err());
+        assert!(read_answer(delta.as_bytes(), &fine, |_| Ok(())).is_err());
         assert_eq!(
             read_answer(
                 format!("{delta}data: {{\"type\":\"response.completed\"}}\n").as_bytes(),
-                &turn,
-                None
+                &fine,
+                |_| Ok(())
             )
             .unwrap(),
             "Hi"
         );
+    }
+    #[test]
+    fn listed_models_say_what_they_can_do() {
+        let read = |v: Value| Offer::read(&v).map(|o| (o.slug, o.sees, o.quick));
+        assert_eq!(read(json!({"slug":"a"})), Some(("a".into(), true, false)));
+        assert_eq!(
+            read(
+                json!({"slug":"b","input_modalities":["text"],"supported_reasoning_levels":[{"effort":"low"}]})
+            ),
+            Some(("b".into(), false, true))
+        );
+        assert_eq!(read(json!({})), None);
+        let access = Access {
+            token: "secret-token".into(),
+            model: "b".into(),
+            sees: true,
+            quick: true,
+        };
+        let form = Form {
+            system: "Pick.",
+            data: json!({"goal":"x"}),
+            schema: json!({"type":"object","properties":{"id":{"type":"integer","minimum":0}},"additionalProperties":false,"required":["id"]}),
+            predict: 1,
+            live: true,
+            image: Some("QUJD"),
+        };
+        let body = access.form(&form);
+        assert_eq!(body["input"][0]["content"][0]["type"], "input_image");
+        assert_eq!(body["text"]["format"]["strict"], true);
+        assert_eq!(body["reasoning"]["effort"], "low");
+        assert!(!body.to_string().contains("secret-token"));
     }
 }

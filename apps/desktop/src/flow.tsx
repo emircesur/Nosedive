@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type RefObject } from "react";
-import { ArrowUp, Square } from "lucide-react";
+import { ArrowUp, Eye, EyeOff, Square } from "lucide-react";
 import { Channel, invoke } from "@tauri-apps/api/core";
 import { capture } from "./conversation";
 import { spoken } from "./logic.ts";
@@ -20,6 +20,7 @@ import {
   type Routine,
   type Rule,
 } from "./listen.ts";
+import { onDevice, type Mind } from "./mind.ts";
 import { CopyReply, Rich } from "./message";
 import { Routines } from "./routines";
 import { Notch, type Bar, type Tab } from "./notch";
@@ -41,6 +42,7 @@ type Event = {
     | "routine"
     | "task"
     | "answer"
+    | "sight"
     | "stopped";
   app?: string;
   title?: string;
@@ -54,6 +56,8 @@ type Event = {
   step?: number;
   limit?: number;
   sources?: { title: string; url: string }[];
+  able?: boolean;
+  on?: boolean;
 };
 type Line = {
   id: number;
@@ -67,6 +71,11 @@ const deed: Record<string, [string, string]> = {
   up: ["Yukarı kaydır", "Scroll up"],
   press: ["Bas", "Press"],
   type: ["Yaz", "Type"],
+  click: ["Tıkla", "Click"],
+  double_click: ["Çift tıkla", "Double-click"],
+  right_click: ["Sağ tıkla", "Right-click"],
+  drag: ["Sürükle", "Drag"],
+  key: ["Tuşa bas", "Press key"],
   open: ["Aç", "Open"],
   switch: ["Pencereye geç", "Switch to"],
   research: ["Araştır", "Research"],
@@ -130,8 +139,8 @@ const reasons: Record<string, [string, string]> = {
   ],
   noundo: ["Bu işlem geri alınamıyor.", "This action cannot be undone."],
   nomodel: [
-    "Görevler için Ayarlar → Ollama bölümünden yerel bir model seç.",
-    "Tasks need a local model. Choose one in Settings → Ollama.",
+    "Görevler için bir model gerekir. Bağlantılar bölümünden seç.",
+    "Tasks need a model. Choose one in Connections.",
   ],
   stuck: [
     "Aynı adımda takıldım. Nasıl yapacağımı söylersen devam edeyim.",
@@ -199,6 +208,46 @@ const reasons: Record<string, [string, string]> = {
     "Yerel modele ulaşamadım. Ollama'yı kontrol et.",
     "The local model did not answer. Check Ollama.",
   ],
+  access: [
+    "API anahtarı kabul edilmedi. Bağlantılar bölümünden yenile.",
+    "The API key was refused. Renew it in Connections.",
+  ],
+  key: [
+    "API anahtarı artık kayıtlı değil. Bağlantılar bölümünden ekle.",
+    "The API key is gone. Add it again in Connections.",
+  ],
+  login: [
+    "ChatGPT oturumu kapandı. Bağlantılar bölümünden yeniden gir.",
+    "The ChatGPT sign-in ended. Sign in again in Connections.",
+  ],
+  quota: [
+    "Model kotası doldu ya da bakiye bitti.",
+    "The model's quota or balance is used up.",
+  ],
+  model: [
+    "Servis bu modeli ya da isteği kabul etmedi. Başka bir model dene.",
+    "The service refused this model or request. Try another model.",
+  ],
+  request: [
+    "Model servisine ulaşamadım. İnternetini kontrol et.",
+    "Could not reach the model. Check your connection.",
+  ],
+  stream: [
+    "Modelin yanıtı yarıda kesildi. Tekrar söyle.",
+    "The model's answer broke off. Say it again.",
+  ],
+  incomplete: [
+    "Modelin yanıtı yarıda kesildi. Tekrar söyle.",
+    "The model's answer broke off. Say it again.",
+  ],
+  invalid: [
+    "Modelin yanıtı anlaşılmadı. Tekrar söyle.",
+    "The model's answer made no sense. Say it again.",
+  ],
+  refused: [
+    "Model bu isteği yapmayı reddetti.",
+    "The model declined this request.",
+  ],
   reading: [
     "Bir iş sürüyor. Bırakmak için “vazgeç” de.",
     "Still working. Say “cancel” to end it.",
@@ -227,7 +276,7 @@ const met = { programs: new Set<string>(), last: "" };
 export function Flow({
   tr,
   audio,
-  model,
+  mind,
   voice,
   allow,
   bar,
@@ -243,8 +292,8 @@ export function Flow({
 }: {
   tr: boolean;
   audio: Sound;
-  /** Selected local model, or empty for rules only. */
-  model: string;
+  /** The connected model, or null for rules only. */
+  mind: Mind | null;
   voice: boolean;
   allow: () => void;
   /** Set while docked at the top of the screen. */
@@ -274,6 +323,8 @@ export function Flow({
     liveSetup(parsed<unknown>(localStorage.liveSetup, null)),
   );
   const [stage, enter] = useState<"off" | "picking" | "on">("off");
+  /** What the running session can see. Null until it says so. */
+  const [sight, look] = useState<{ able: boolean; on: boolean } | null>(null);
   const [place, locate] = useState({ app: "", title: "" });
   const [previous, remember] = useState(met.last);
   const [now, show] = useState<Event | null>(null);
@@ -355,6 +406,10 @@ export function Flow({
       }
       return;
     }
+    if (e.state === "sight") {
+      look({ able: !!e.able, on: !!e.on });
+      return;
+    }
     if (e.state === "stopped") {
       end();
       if (e.reason && e.reason !== "stopped")
@@ -401,6 +456,7 @@ export function Flow({
     audio.stop();
     notify("");
     write([]);
+    look(null);
     hear("");
     mute(false);
     began(Date.now());
@@ -428,9 +484,11 @@ export function Flow({
           everywhere: from === "front",
           voice: setup.voice,
           notes: setup.notes,
+          look: setup.look,
           apps: setup.apps,
         },
-        model,
+        provider: mind?.provider ?? "",
+        model: mind?.model ?? "",
         routines: saved,
         from,
         progress,
@@ -704,7 +762,7 @@ export function Flow({
     </label>
   );
   const check = (
-    key: "together" | "history" | "dock" | "voice" | "notes",
+    key: "together" | "history" | "dock" | "voice" | "notes" | "look",
     label: string,
   ) => (
     <label className="setting" key={key}>
@@ -765,6 +823,12 @@ export function Flow({
           tr
             ? "Sesle onay: “izin ver” diyebileyim"
             : "Spoken approval: let me say “allow”",
+        )}
+        {check(
+          "look",
+          tr
+            ? "Ekrana bak: model pencerenin görüntüsünü görsün"
+            : "Look at the screen: the model sees a picture of the window",
         )}
         {pick("engine", tr ? "Arama motoru" : "Search engine", [
           ["duckduckgo", "DuckDuckGo"],
@@ -948,13 +1012,31 @@ export function Flow({
               : "The microphone listens while the app is open. Audio stays on this computer. It starts in the window in front."}
         </p>
       )}
-      {!model && (
-        <p>
-          {tr
-            ? "Serbest konuşma ve araştırma özeti için Ayarlar → Ollama bölümünden yerel bir model seç. Şu an yalnızca açık komutları anlar."
-            : "Choose a local model in Settings → Ollama for free speech and research answers. Without one, only explicit commands work."}
-        </p>
-      )}
+      <p className="flowMind">
+        {!mind
+          ? tr
+            ? "Serbest konuşma, görevler ve araştırma özeti için Bağlantılar bölümünden bir model seç: ChatGPT, Claude, DeepSeek, MiMo ya da Ollama. Şu an yalnızca açık komutları anlar."
+            : "For free speech, tasks and research answers choose a model in Connections: ChatGPT, Claude, DeepSeek, MiMo or Ollama. Without one, only explicit commands work."
+          : onDevice(mind)
+            ? "Model: " +
+              mind.model +
+              (tr
+                ? " · Model bu bilgisayarda çalışır."
+                : " · Runs on this computer.")
+            : "Model: " +
+              mind.name +
+              " · " +
+              mind.model +
+              (tr
+                ? ". Söylediklerin, düğme adları ve araştırılan sayfaların metni" +
+                  (setup.look ? ", ayrıca öndeki pencerenin görüntüsü" : "") +
+                  " bu servise gider. Ücreti olabilir."
+                : ". What you say, control names and the text of researched pages" +
+                  (setup.look
+                    ? ", plus a picture of the window in front,"
+                    : "") +
+                  " go to this service. It may cost money.")}
+      </p>
       <button className="primary" onClick={() => void start("front")}>
         {tr ? "Bütün bilgisayarda başla" : "Start on the whole computer"}
       </button>
@@ -985,6 +1067,33 @@ export function Flow({
                 .filter(Boolean)
                 .join(" · ") || "…"}
         </span>
+        {mind && sight && (
+          <span
+            className="chip"
+            title={
+              sight.on
+                ? tr
+                  ? "Model pencerenin görüntüsünü görüyor"
+                  : "The model sees a picture of the window"
+                : sight.able
+                  ? tr
+                    ? "Ekrana bakma ayarlardan kapalı"
+                    : "Looking at the screen is turned off"
+                  : tr
+                    ? "Bu model görüntü alamıyor, düğme adlarıyla çalışıyor"
+                    : "This model takes no pictures and works with control names"
+            }
+          >
+            {sight.on ? <Eye size={12} /> : <EyeOff size={12} />}
+            {sight.on
+              ? tr
+                ? "Ekranı görüyor"
+                : "Sees the screen"
+              : tr
+                ? "Ekranı görmüyor"
+                : "No screen view"}
+          </span>
+        )}
         {cloud && listening && (
           <span className="elapsed">{clock(Date.now() - since)}</span>
         )}

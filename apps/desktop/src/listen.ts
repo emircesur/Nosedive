@@ -145,6 +145,8 @@ export type LiveSetup = {
   voice: boolean;
   /** Save every research answer as a file. */
   notes: boolean;
+  /** The model may look at the window. */
+  look: boolean;
   /** Programs with their own rule. Deleting and paying always ask. */
   apps: { app: string; rule: Rule }[];
 };
@@ -160,6 +162,7 @@ export const liveDefaults: LiveSetup = {
   dock: true,
   voice: true,
   notes: false,
+  look: true,
   apps: [],
 };
 /** Damaged or unknown values return to the careful default. */
@@ -188,6 +191,7 @@ export function liveSetup(raw: unknown): LiveSetup {
     dock: saved.dock !== false,
     voice: saved.voice !== false,
     notes: saved.notes === true,
+    look: saved.look !== false,
     apps: (Array.isArray(saved.apps) ? saved.apps : [])
       .filter(
         (a): a is LiveSetup["apps"][number] =>

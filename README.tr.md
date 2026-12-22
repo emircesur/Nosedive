@@ -39,7 +39,7 @@ bas Başlat > doğrula Continue | yaz Elif > bas Kaydet > doğrula Continue
 
 **Canlı** bölümünü aç, bütün bilgisayarda ya da tek pencerede başlat, sonra konuş ya da yaz: "aşağı in", "Ara'ya bas", "Elif yaz", "araştır: güneş paneli". Kaydırma hemen olur. Basma ve yazma iki saniye bekler, o sırada "dur" diyebilirsin. Gönderme önce sorar. Bunları genel olarak veya uygulama başına değiştirebilirsin. **Silme ve ödeme her zaman sorar.**
 
-"Başlığı kalın yap ve kaydet" gibi bütün bir işi de verebilirsin. O çalışırken konuşarak düzeltirsin. Bunun için yerel bir Ollama modeli gerekir.
+"Başlığı kalın yap ve kaydet" gibi bütün bir işi de verebilirsin. O çalışırken konuşarak düzeltirsin. Görevler bağladığın modeli kullanır: ChatGPT, Claude, DeepSeek, MiMo ya da Ollama ile yerel bir model. Görüntü alabilen modeller pencereyi de görür. Böylece birçok düzenleme programındaki gibi adı okunamayan düğmelere de tıklayıp sürükleyebilir. [Neyi görür](docs/windows-control.md#looking-at-the-screen).
 
 Onayı tıklayarak ya da sesle ver. Hiç dokunmadan başlamak için "Hey Nose" de, kayıtlı adımları tek cümleyle çalıştır, son işlemi "geri al" ile topla, araştırma yanıtlarını not olarak sakla.
 
@@ -85,7 +85,7 @@ Sürüm imzasız olduğu için Windows SmartScreen uyarabilir. Önce ZIP dosyas�
 Get-FileHash .\Nosedive-Windows-x64.zip -Algorithm SHA256
 ```
 
-Yerel sohbet için [Ollama](https://ollama.com)'yı başlat ve **Ayarlar → Ollama** bölümünden bir model seç. Diğer seçenekler ve ücretleri [bağlantılar](docs/connections.md) sayfasında.
+Sohbeti ve canlı modu buluta çıkmadan kullanmak için [Ollama](https://ollama.com)'yı başlat ve **Ayarlar → Ollama** bölümünden bir model seç. Diğer seçenekler ve ücretleri [bağlantılar](docs/connections.md) sayfasında.
 
 ## Kontrol sende
 

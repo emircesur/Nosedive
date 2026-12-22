@@ -5,6 +5,8 @@ mod notes;
 #[cfg_attr(not(windows), allow(dead_code))]
 mod session;
 #[cfg_attr(not(windows), allow(dead_code))]
+mod sight;
+#[cfg_attr(not(windows), allow(dead_code))]
 mod spoken;
 #[cfg(windows)]
 mod win;
@@ -14,6 +16,7 @@ mod workflow;
 #[cfg(windows)]
 pub(crate) use workflow::Escape;
 
+use crate::{brain::Brain, chat::Account, providers::Keys};
 use serde_json::Value;
 use std::sync::{Arc, Mutex};
 #[cfg(windows)]
@@ -83,14 +86,20 @@ pub fn live_approve(
 }
 
 #[tauri::command]
+#[allow(clippy::too_many_arguments)]
 pub fn live_start(
     window: tauri::WebviewWindow,
     control: tauri::State<'_, Controller>,
     action: String,
     replacement: String,
     drive_consent: bool,
+    keys: tauri::State<'_, Keys>,
+    account: tauri::State<'_, Account>,
+    provider: String,
+    model: String,
     progress: Channel<Value>,
 ) -> Result<(), &'static str> {
+    let brain = Brain::find(&provider, &model, &keys, &account)?;
     #[cfg(windows)]
     {
         if !window.is_focused().unwrap_or(false) {
@@ -118,7 +127,7 @@ pub fn live_start(
         let result = std::thread::Builder::new()
             .name("local-action".into())
             .spawn(move || {
-                let outcome = win::run(op, request, &progress);
+                let outcome = win::run(op, brain.as_ref(), request, &progress);
                 if let Ok(mut active) = slot.lock() {
                     *active = None
                 }
@@ -141,6 +150,7 @@ pub fn live_start(
             action,
             replacement,
             drive_consent,
+            brain,
             progress,
         );
         Err("unsupported")
@@ -151,10 +161,14 @@ pub fn live_start(
 /// the pointer after three seconds, "resume" for the previous one or "front" for the one
 /// in use when the wake phrase was heard.
 #[tauri::command]
+#[allow(clippy::too_many_arguments)]
 pub fn session_start(
     window: tauri::WebviewWindow,
     control: tauri::State<'_, Controller>,
+    keys: tauri::State<'_, Keys>,
+    account: tauri::State<'_, Account>,
     policy: Value,
+    provider: String,
     model: String,
     routines: Value,
     from: String,
@@ -164,6 +178,7 @@ pub fn session_start(
         return Err("denied");
     }
     let policy = spoken::Policy::read(&policy)?;
+    let brain = Brain::find(&provider, &model, &keys, &account)?;
     #[cfg(windows)]
     {
         use tauri::Manager;
@@ -190,7 +205,7 @@ pub fn session_start(
             .store(policy.voice, std::sync::atomic::Ordering::Relaxed);
         let setup = win::Setup {
             policy,
-            model: (!model.is_empty()).then_some(model),
+            brain,
             routines: spoken::routines(&routines),
             folder: window
                 .path()
@@ -207,9 +222,9 @@ pub fn session_start(
                 old.stop();
             }
         }
-        if let Some(model) = setup.model.clone() {
+        if let Some(brain) = setup.brain.clone() {
             // A failure shows up with the first sentence that needs the model.
-            std::thread::spawn(move || crate::ollama::warm(&model));
+            std::thread::spawn(move || brain.warm());
         }
         let place = controller.place.clone();
         let slot = controller.session.clone();
@@ -235,7 +250,7 @@ pub fn session_start(
     }
     #[cfg(not(windows))]
     {
-        let _ = (control, policy, model, routines, from, progress);
+        let _ = (control, policy, brain, routines, from, progress);
         Err("unsupported")
     }
 }

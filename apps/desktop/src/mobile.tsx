@@ -2,6 +2,7 @@ import { AddBot, Agenda, ManageBot, commands, actions, useJobs } from "./team";
 import { names, roles, template, useTeam } from "./characters";
 import { CopyReply, Rich, useFollow } from "./message";
 import { bytes } from "./store.ts";
+import { onDevice, type Mind } from "./mind.ts";
 import { Habitat } from "./habitat";
 import {
   CalendarClock,
@@ -32,11 +33,11 @@ function post(action: string, body = {}) {
 export function Devices({
   tr: t,
   role,
-  model,
+  mind,
 }: {
   tr: boolean;
   role: Role;
-  model: string;
+  mind: Mind | null;
 }) {
   const [share, setShare] = useState(false);
   const [server, setServer] = useState(false);
@@ -86,10 +87,16 @@ export function Devices({
           ? "Telefondan yalnızca komut metni gelir. Bilgisayar önizleme döndürür. Bağlantı en fazla 20 dakika sürer."
           : "Only command text crosses the bridge. Your PC returns a preview. Pairing lasts up to 20 minutes."}
       </p>
-      {!paired && !code && model && (
+      {!paired && !code && mind && (
         <label className="setting">
-          {t ? "Telefondan yerel sohbete izin ver" : "Allow local phone chat"} ·{" "}
-          {model}
+          {(t ? "Telefondan sohbete izin ver" : "Allow phone chat") +
+            " · " +
+            mind.model +
+            (onDevice(mind)
+              ? ""
+              : t
+                ? " (mesajlar " + mind.name + " servisine gider)"
+                : " (messages go to " + mind.name + ")")}
           <input
             type="checkbox"
             checked={share}
@@ -123,7 +130,8 @@ export function Devices({
           }
           fail(false);
           void invoke<string>("bridge_open", {
-            model: share && model ? model : null,
+            provider: share && mind ? mind.provider : "",
+            model: share && mind ? mind.model : "",
           })
             .then(display)
             .catch(() => fail(true));
@@ -437,8 +445,8 @@ export function Mobile() {
                   <div className="mobileName">{names[role]}</div>
                   <div className="bubble">
                     {t
-                      ? "Bu oturumda mesajların PC'deki Ollama'ya gider."
-                      : "Messages go to Ollama on your PC."}
+                      ? "Bu oturumda mesajların PC'de seçili modele gider."
+                      : "Messages go to the model chosen on your PC."}
                   </div>
                   {history.map((m, i) =>
                     i % 2 ? (

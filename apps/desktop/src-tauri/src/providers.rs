@@ -1,9 +1,12 @@
 //! Explicit, session-only API destinations. No custom URLs, hidden retries or billing fallback.
-use crate::turn::{Turn, Turns};
+use crate::{
+    brain::{Check, Form},
+    turn::Turns,
+};
 use serde_json::{Value, json};
 use std::{
     io::{BufRead, BufReader, Read},
-    sync::Mutex,
+    sync::{Arc, Mutex},
 };
 use tauri::ipc::Channel;
 
@@ -17,14 +20,33 @@ enum Vendor {
     Plan,
 }
 #[derive(Clone)]
-struct Connection {
+pub(crate) struct Connection {
     vendor: Vendor,
     endpoint: &'static str,
     key: String,
     model: String,
 }
-#[derive(Default)]
-pub struct Keys(Mutex<Option<Connection>>);
+#[derive(Clone, Default)]
+pub struct Keys(Arc<Mutex<Option<Connection>>>);
+impl Keys {
+    pub(crate) fn set(&self, id: &str, model: &str, key: &str) -> Result<()> {
+        let current = Connection::new(id, model.to_owned(), key.to_owned())?;
+        *self.0.lock().map_err(|_| "busy")? = Some(current);
+        Ok(())
+    }
+    pub(crate) fn clear(&self) -> Result<()> {
+        *self.0.lock().map_err(|_| "busy")? = None;
+        Ok(())
+    }
+    /// The stored connection, as long as it is still the one that was chosen.
+    pub(crate) fn current(&self, id: &str, model: &str) -> Result<Connection> {
+        let current = self.0.lock().map_err(|_| "busy")?.clone().ok_or("key")?;
+        if destination(id)?.1 != current.endpoint || current.model != model {
+            return Err("destination");
+        }
+        Ok(current)
+    }
+}
 
 fn destination(id: &str) -> Result<(Vendor, &'static str)> {
     Ok(match id {
@@ -102,12 +124,76 @@ impl Connection {
         payload
     }
 
-    fn request(
+    /// Models that take pictures, from each service's own documentation.
+    #[cfg_attr(not(windows), allow(dead_code))]
+    pub(crate) fn sees(&self) -> bool {
+        let model = self.model.as_str();
+        match self.vendor {
+            Vendor::Claude => true,
+            Vendor::DeepSeek => model == "deepseek-flash" || model.contains("vision"),
+            Vendor::MiMo | Vendor::Plan => {
+                model.starts_with("mimo-v2.6") || model.contains("omni") || model == "mimo-v2.5"
+            }
+        }
+    }
+    fn form(&self, form: &Form<'_>) -> Value {
+        let data = form.data.to_string();
+        if self.vendor == Vendor::Claude {
+            let mut content = Vec::new();
+            if let Some(image) = form.image {
+                content.push(json!({"type":"image","source":{"type":"base64","media_type":"image/jpeg","data":image}}));
+            }
+            content.push(json!({"type":"text","text":data}));
+            let mut output = json!({"format":{"type":"json_schema","schema":form.plain_schema()}});
+            // Quick answers matter more than long thinking. The 4.5 models have no such dial.
+            if !self.model.contains("-4-5") {
+                output["effort"] = json!("low");
+            }
+            return json!({"model":self.model,"max_tokens":8000,"stream":true,"system":form.system,
+                "output_config":output,"messages":[{"role":"user","content":content}]});
+        }
+        // These services promise valid JSON but no schema, so the prompt carries it.
+        let system = format!(
+            "{}\nReturn only one JSON object that follows this JSON schema:\n{}",
+            form.system,
+            form.plain_schema()
+        );
+        let content = match form.picture() {
+            Some(url) => {
+                json!([{"type":"image_url","image_url":{"url":url}},{"type":"text","text":data}])
+            }
+            None => json!(data),
+        };
+        let mut payload = json!({"model":self.model,"stream":true,"thinking":{"type":"disabled"},
+            "response_format":{"type":"json_object"},
+            "messages":[{"role":"system","content":system},{"role":"user","content":content}]});
+        let limit = if self.vendor == Vendor::DeepSeek {
+            "max_tokens"
+        } else {
+            "max_completion_tokens"
+        };
+        payload[limit] = json!(4096);
+        payload
+    }
+
+    #[cfg_attr(not(windows), allow(dead_code))]
+    pub(crate) fn fill(&self, form: &Form<'_>, check: Check<'_>) -> Result<String> {
+        self.send(self.form(form), check, |_| Ok(()))
+    }
+    pub(crate) fn ask(
         &self,
         text: &str,
         instructions: &str,
-        progress: Option<&Channel<String>>,
-        turn: &Turn,
+        check: Check<'_>,
+        emit: impl FnMut(&str) -> Result<()>,
+    ) -> Result<String> {
+        self.send(self.payload(text, instructions), check, emit)
+    }
+    fn send(
+        &self,
+        payload: Value,
+        check: Check<'_>,
+        emit: impl FnMut(&str) -> Result<()>,
     ) -> Result<String> {
         let request = crate::chat::http().post(self.endpoint);
         let request = if self.vendor == Vendor::Claude {
@@ -117,36 +203,29 @@ impl Connection {
         } else {
             request.header("Authorization", format!("Bearer {}", self.key))
         };
-        let mut res = request
-            .send_json(self.payload(text, instructions))
-            .map_err(|e| match e {
-                ureq::Error::StatusCode(401 | 403) => "access",
-                ureq::Error::StatusCode(429 | 402) => "quota",
-                ureq::Error::StatusCode(400 | 404) => "model",
-                _ => "request",
-            })?;
+        let mut res = request.send_json(payload).map_err(|e| match e {
+            ureq::Error::StatusCode(401 | 403) => "access",
+            ureq::Error::StatusCode(429 | 402) => "quota",
+            ureq::Error::StatusCode(400 | 404) => "model",
+            _ => "request",
+        })?;
         if !res.status().is_success() {
             return Err("request");
         }
-        decode(res.body_mut().as_reader(), self.vendor, turn, |delta| {
-            if let Some(channel) = progress {
-                channel.send(delta.to_owned()).map_err(|_| "cancel")?
-            }
-            Ok(())
-        })
+        decode(res.body_mut().as_reader(), self.vendor, check, emit)
     }
 }
 
 fn decode(
     input: impl Read,
     vendor: Vendor,
-    turn: &Turn,
+    check: Check<'_>,
     mut emit: impl FnMut(&str) -> Result<()>,
 ) -> Result<String> {
     let mut output = String::new();
     let mut stopped = false;
     for line in BufReader::new(input.take(2 * 1024 * 1024)).lines() {
-        turn.check()?;
+        check()?;
         let line = line.map_err(|_| "stream")?;
         let Some(raw) = line.strip_prefix("data:") else {
             continue;
@@ -165,6 +244,9 @@ fn decode(
                     value["delta"]["text"].as_str()
                 }
                 Some("message_delta") => {
+                    if value["delta"]["stop_reason"] == "refusal" {
+                        return Err("refused");
+                    }
                     stopped = matches!(
                         value["delta"]["stop_reason"].as_str(),
                         Some("end_turn" | "stop_sequence")
@@ -206,15 +288,12 @@ pub fn use_key(
     model: String,
     key: String,
 ) -> Result<()> {
-    let current = Connection::new(&provider, model, key)?;
-    *keys.0.lock().map_err(|_| "busy")? = Some(current);
-    Ok(())
+    keys.set(&provider, &model, &key)
 }
 
 #[tauri::command]
 pub fn forget_key(keys: tauri::State<'_, Keys>) -> Result<()> {
-    *keys.0.lock().map_err(|_| "busy")? = None;
-    Ok(())
+    keys.clear()
 }
 
 pub fn instructions(plan: bool) -> String {
@@ -250,18 +329,15 @@ pub async fn api_ask(
     if text.trim().is_empty() || text.len() > 4096 {
         return Err("size");
     }
-    let current = keys.0.lock().map_err(|_| "busy")?.clone().ok_or("key")?;
-    if destination(&provider)?.1 != current.endpoint || current.model != model {
-        return Err("destination");
-    }
+    let current = keys.current(&provider, &model)?;
     let turn = turns.begin();
     tauri::async_runtime::spawn_blocking(move || {
-        let answer = current.request(
-            &text,
-            &instructions(plan),
-            (!plan).then_some(&progress),
-            &turn,
-        )?;
+        let answer = current.ask(&text, &instructions(plan), &|| turn.check(), |chunk| {
+            if !plan {
+                progress.send(chunk.to_owned()).map_err(|_| "cancel")?
+            }
+            Ok(())
+        })?;
         finish(answer, plan)
     })
     .await
@@ -313,8 +389,57 @@ mod tests {
         }
     }
     #[test]
+    fn forms_carry_the_schema_and_the_picture() {
+        let form = Form {
+            system: "Pick one.",
+            data: json!({"goal":"x"}),
+            schema: json!({"type":"object","properties":{"id":{"type":"integer","maximum":9}},"additionalProperties":false,"required":["id"]}),
+            predict: 10,
+            live: true,
+            image: Some("QUJD"),
+        };
+        let made = |id: &str, model: &str, key: &str| {
+            let c = Connection::new(id, model.into(), key.into()).unwrap();
+            (c.form(&form), c.sees())
+        };
+        let (body, sees) = made("anthropic", "claude-opus-5-6", "sk-ant-api-example");
+        assert!(sees);
+        assert_eq!(body["output_config"]["effort"], "low");
+        let schema = &body["output_config"]["format"]["schema"];
+        assert!(schema["properties"]["id"]["maximum"].is_null());
+        let content = &body["messages"][0]["content"];
+        assert_eq!(content[0]["source"]["data"], "QUJD");
+        assert_eq!(content[1]["text"], "{\"goal\":\"x\"}");
+        let (body, _) = made("anthropic", "claude-haiku-4-5", "sk-ant-api-example");
+        assert!(body["output_config"]["effort"].is_null());
+        for (id, model, key, expected) in [
+            ("deepseek", "deepseek-flash", "sk-example-only", true),
+            ("deepseek", "deepseek-v4-pro", "sk-example-only", false),
+            ("mimo", "mimo-v2.6-pro", "sk-example-only", true),
+            ("mimo", "mimo-v2.5-pro", "sk-example-only", false),
+        ] {
+            let (body, sees) = made(id, model, key);
+            assert_eq!(sees, expected, "{model}");
+            assert_eq!(body["response_format"]["type"], "json_object");
+            let system = body["messages"][0]["content"].as_str().unwrap();
+            assert!(system.contains("JSON schema") && system.contains("\"id\""));
+            let url = &body["messages"][1]["content"][0]["image_url"]["url"];
+            assert_eq!(url, "data:image/jpeg;base64,QUJD");
+        }
+    }
+    #[test]
+    fn a_refusal_is_named() {
+        let raw = "data: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"refusal\"}}\n";
+        assert_eq!(
+            decode(raw.as_bytes(), Vendor::Claude, &|| Ok(()), |_| Ok(())),
+            Err("refused")
+        );
+    }
+    #[test]
     fn stream_rejects_truncation_and_never_forwards_private_blocks() {
-        let turn = Turns::default().begin();
+        let turns = Turns::default();
+        let running = turns.begin();
+        let turn = || running.check();
         let start = "data: {\"choices\":[{\"delta\":{\"content\":\"Hi\",\"reasoning_content\":\"hidden\"}}]}\n";
         assert!(decode(start.as_bytes(), Vendor::DeepSeek, &turn, |_| Ok(())).is_err());
         let end = "data: {\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}]}\ndata: [DONE]\n";

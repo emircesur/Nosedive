@@ -1,3 +1,4 @@
+import type { Mind } from "./mind.ts";
 import { usePet } from "./pet";
 import type { Entry } from "./studio";
 import { Avatar, type Role } from "./wave";
@@ -20,9 +21,9 @@ const eng = {
   unchanged: "No change visible. Check the app before continuing.",
   ended: "No more proposals. Check the result in the app.",
   limit: "Six steps reached. Check your app.",
-  ollama: "Select an installed model in Settings → Ollama.",
+  ollama: "No model is available. Check Connections.",
   taskHint:
-    "Hover over the app. Local Ollama sees button names and field positions in this window. Approve each action separately. Up to six steps.",
+    "Hover over the app. The model sees button names and field positions in this window. Approve each action separately. Up to six steps.",
   point: "Highlight",
   invoke: "Press a button",
   replace: "Replace text",
@@ -89,9 +90,9 @@ const tur: typeof eng = {
   unchanged: "Değişiklik gözlenmedi. Uygulamayı kontrol et.",
   ended: "Öneriler bitti. Sonucu uygulamada kontrol et.",
   limit: "Altı adım sınırına ulaşıldı. Sonucu kontrol et.",
-  ollama: "Ayarlar → Ollama’dan kurulu model seç.",
+  ollama: "Model kullanılamıyor. Bağlantılar bölümünden kontrol et.",
   taskHint:
-    "İmleci hedef pencereye getir. Yerel Ollama bu penceredeki düğme adlarını ve alan konumlarını görür. Her adımda onay gerekir. En fazla altı adım.",
+    "İmleci hedef pencereye getir. Model bu penceredeki düğme adlarını ve alan konumlarını görür. Her adımda onay gerekir. En fazla altı adım.",
   point: "İşaretle",
   invoke: "Düğmeye bas",
   replace: "Metni değiştir",
@@ -183,6 +184,7 @@ type Update = {
 export function Live({
   tr,
   model,
+  mind,
   say,
   draft,
   role,
@@ -200,7 +202,9 @@ export function Live({
   onBusy: (busy: boolean) => void;
   onStart: () => void;
   tr: boolean;
+  /** "rules", or the model that decides, with "auto:" for rules first. */
   model: string;
+  mind: Mind | null;
   say: (msg: string) => void;
   draft: string;
   role: Role;
@@ -355,6 +359,8 @@ export function Live({
           : needText
             ? value
             : "",
+        provider: task && !scripted ? (mind?.provider ?? "") : "",
+        model: task && !scripted ? (mind?.model ?? "") : "",
         driveConsent: mode === "drive" && consent,
         progress: channel,
       });
@@ -521,10 +527,11 @@ export function Live({
                   ? "Yerel kurallar"
                   : "Local rules"
                 : model.startsWith("auto:")
-                  ? (tr
-                      ? "Yerel kurallar + Ollama · "
-                      : "Local rules + Ollama · ") + model.slice(5)
-                  : "Ollama · " + model}
+                  ? (tr ? "Yerel kurallar + " : "Local rules + ") +
+                    mind?.name +
+                    " · " +
+                    mind?.model
+                  : mind?.name + " · " + mind?.model}
             </p>
           )}
           {task && windows.length > 1 && (

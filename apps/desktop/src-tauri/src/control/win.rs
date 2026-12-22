@@ -1,5 +1,6 @@
 //! Windows UI Automation backend. COM references never leave the worker apartment.
 use super::workflow::{Escape, Operation, PICK, Request, Result};
+use crate::brain::Brain;
 use serde_json::{Value, json};
 use std::{
     sync::Arc,
@@ -417,9 +418,15 @@ fn wait_for(request: &Request, duration: Duration) -> Result<()> {
 mod assist;
 mod decision;
 mod flow;
+mod look;
 mod research;
 pub(super) use flow::{Place, Setup, Start, converse};
-fn perform(op: Operation, request: &Request, progress: &Channel<Value>) -> Result<&'static str> {
+fn perform(
+    op: Operation,
+    brain: Option<&Brain>,
+    request: &Request,
+    progress: &Channel<Value>,
+) -> Result<&'static str> {
     let begin = Instant::now();
     let apartment = Apartment::open()?;
     let client = apartment.client()?;
@@ -432,7 +439,7 @@ fn perform(op: Operation, request: &Request, progress: &Channel<Value>) -> Resul
             &goal,
             request,
             |msg| progress.send(msg).map_err(|_| "cancelled"),
-            |scene| decision::next(&model, &goal, scene),
+            |scene| decision::next(&model, brain, &goal, scene),
         );
     }
     let target = select(&client, at, &op)?;
@@ -458,6 +465,7 @@ fn perform(op: Operation, request: &Request, progress: &Channel<Value>) -> Resul
 
 pub(super) fn run(
     op: Operation,
+    brain: Option<&Brain>,
     request: Arc<Request>,
     progress: &Channel<Value>,
 ) -> Result<&'static str> {
@@ -483,7 +491,7 @@ pub(super) fn run(
             }
         })
         .map_err(|_| "unavailable")?;
-    let result = perform(op, &request, progress);
+    let result = perform(op, brain, &request, progress);
     request.cancel();
     crate::indicator::set(false);
     result

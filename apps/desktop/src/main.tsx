@@ -15,6 +15,7 @@ import { Channel, invoke, isTauri } from "@tauri-apps/api/core";
 import { ApiSettings, label, type Api } from "./connections";
 import { Live } from "./live";
 import { Flow } from "./flow";
+import { reply, type Mind } from "./mind.ts";
 import { useWake } from "./wake";
 import { stopWord } from "./listen.ts";
 import { Local } from "./local";
@@ -168,6 +169,13 @@ function App() {
     : active
       ? label(active)
       : "ChatGPT";
+  const mind: Mind | null = localModel
+    ? { provider: "ollama", model: localModel, name: "Ollama" }
+    : active
+      ? { provider: active.id, model: active.model, name: label(active) }
+      : model
+        ? { provider: "account", model, name: "ChatGPT" }
+        : null;
   const localError =
     lang === "tr"
       ? "Ollama ve seçilen yerel modeli kontrol et."
@@ -414,23 +422,19 @@ function App() {
           ? value
           : await context(audio.role, !!localModel, value, history);
         if (serial.current !== attempt) return;
-        const reply = await invoke<{ answer?: string; steps?: Preview[] }>(
-          localModel ? "ollama_ask" : active ? "api_ask" : "ask",
-          {
-            model: localModel || active?.model || model,
-            provider: active?.id,
-            text: prompt,
-            plan: previewPlan,
-            progress,
-          },
+        const given = await reply<{ answer?: string; steps?: Preview[] }>(
+          mind!,
+          prompt,
+          previewPlan,
+          progress,
         ).finally(() => {
           finished = true;
         });
         output =
-          reply.steps
+          given.steps
             ?.map((step, i) => i + 1 + ". " + summary(step))
             .join("\n") ??
-          reply.answer ??
+          given.answer ??
           "";
       } else
         output = summary(
@@ -771,7 +775,13 @@ function App() {
     /^auto:/,
     "",
   );
-  const liveModel = localModel || (deciding === "rules" ? "" : deciding);
+  // A task can use its own Ollama model or the connected one.
+  const decider: Mind | null =
+    deciding === "rules"
+      ? null
+      : deciding === "connected"
+        ? mind
+        : { provider: "ollama", model: deciding, name: "Ollama" };
   function enterNotch() {
     if (wantsAudio.current || phase === "error") reset();
     if (!live && !flow) {
@@ -956,7 +966,7 @@ function App() {
         <Flow
           tr={t}
           audio={audio}
-          model={liveModel}
+          mind={mind ?? decider}
           voice={micReady}
           allow={() => {
             if (audio.cfg.stt === "cloud" && !audio.connected) go(3, 3);
@@ -998,7 +1008,12 @@ function App() {
       ) : live ? (
         <Live
           tr={t}
-          model={localStorage["route-" + audio.role] || "rules"}
+          model={
+            deciding === "connected" && !mind
+              ? ""
+              : localStorage["route-" + audio.role] || "rules"
+          }
+          mind={decider}
           role={audio.role}
           draft={task}
           log={log}
@@ -1191,7 +1206,7 @@ function App() {
           )}
         </section>
       ) : tab === 2 ? (
-        <Devices tr={t} role={audio.role} model={localModel} />
+        <Devices tr={t} role={audio.role} mind={mind} />
       ) : tab === 1 ? (
         <Studio
           key={audio.role + String(autoAgenda)}
@@ -1215,6 +1230,7 @@ function App() {
           reduced={reduced}
           voice={voice}
           localModel={localModel}
+          mind={mind}
           profileEvents={journal}
           history={history}
           draft={noseDraft}

@@ -4,7 +4,10 @@ use super::*;
 use crate::control::{
     notes,
     session::{Countdown, Hands, Session},
-    spoken::{self, Choice, Gate, Intent, Key, Move, Policy, Reverse, Risk, Routine},
+    sight::Sight,
+    spoken::{
+        self, Choice, Combo, Gate, Intent, Key, Move, Point, Policy, Reverse, Risk, Routine, Touch,
+    },
 };
 use std::{path::PathBuf, sync::Mutex};
 use windows::{
@@ -411,6 +414,112 @@ fn inject(batch: &[INPUT]) -> Result<()> {
     }
 }
 
+/// Holds the keys for a moment, because games look at the keyboard only now and then.
+fn hold(combo: &Combo) -> Result<()> {
+    let main = match combo.key.as_str() {
+        "space" => VK_SPACE,
+        "escape" => VK_ESCAPE,
+        "tab" => VK_TAB,
+        "backspace" => VK_BACK,
+        "delete" => VK_DELETE,
+        "insert" => VK_INSERT,
+        "left" => VK_LEFT,
+        "right" => VK_RIGHT,
+        "up" => VK_UP,
+        "down" => VK_DOWN,
+        "home" => VK_HOME,
+        "end" => VK_END,
+        "pageup" => VK_PRIOR,
+        "pagedown" => VK_NEXT,
+        key if key.len() == 1 => u16::from(key.as_bytes()[0].to_ascii_uppercase()),
+        key => {
+            let number: u16 = key[1..].parse().map_err(|_| "invalid")?;
+            VK_F1 + number - 1
+        }
+    };
+    let extended = [
+        VK_LEFT, VK_RIGHT, VK_UP, VK_DOWN, VK_HOME, VK_END, VK_PRIOR, VK_NEXT, VK_DELETE, VK_INSERT,
+    ]
+    .contains(&main);
+    let event = |vk: u16, up: u32| {
+        // SAFETY: a table lookup of the current keyboard layout.
+        let scan = unsafe { MapVirtualKeyW(u32::from(vk), MAPVK_VK_TO_VSC) } as u16;
+        let far = if vk == main && extended {
+            KEYEVENTF_EXTENDEDKEY
+        } else {
+            0
+        };
+        stroke(vk, scan, up | far)
+    };
+    let mut keys = Vec::new();
+    for (on, vk) in [
+        (combo.ctrl, VK_CONTROL),
+        (combo.alt, VK_MENU),
+        (combo.shift, VK_SHIFT),
+        (true, main),
+    ] {
+        if on {
+            keys.push(vk);
+        }
+    }
+    let down: Vec<_> = keys.iter().map(|&vk| event(vk, 0)).collect();
+    let up: Vec<_> = keys
+        .iter()
+        .rev()
+        .map(|&vk| event(vk, KEYEVENTF_KEYUP))
+        .collect();
+    let pressed = inject(&down);
+    if pressed.is_ok() {
+        thread::sleep(Duration::from_millis(45));
+    }
+    // Nothing stays pressed, whatever happened before.
+    inject(&up).and(pressed)
+}
+/// Real mouse input at a place on the screen.
+fn touch(kind: Touch, at: POINT, to: POINT) -> Result<()> {
+    let travel = |p| Ok::<_, &'static str>(mouse_batch(p, &Operation::Click)?.swap_remove(0));
+    // SAFETY: reads one system setting. Windows swaps injected buttons as well.
+    let swapped = unsafe { GetSystemMetrics(SM_SWAPBUTTON) } != 0;
+    let (down, up) = if (kind == Touch::Right) == swapped {
+        (MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP)
+    } else {
+        (MOUSEEVENTF_RIGHTDOWN, MOUSEEVENTF_RIGHTUP)
+    };
+    let wait = |ms| thread::sleep(Duration::from_millis(ms));
+    inject(&[travel(at)?])?;
+    wait(30);
+    let press = || inject(&[travel(at)?, mouse(down, 0, 0, 0)]);
+    let release = || inject(&[mouse(up, 0, 0, 0)]);
+    // The button never stays down, whatever fails in between.
+    let click = |ms| {
+        let pressed = press();
+        wait(ms);
+        release().and(pressed)
+    };
+    if kind != Touch::Drag {
+        click(40)?;
+        if kind == Touch::Double {
+            wait(40);
+            click(30)?;
+        }
+        return Ok(());
+    }
+    let moved = press().and_then(|()| {
+        wait(40);
+        (1..=12).try_for_each(|i| {
+            let part = |a: i32, b: i32| a + (b - a) * i / 12;
+            inject(&[travel(POINT {
+                x: part(at.x, to.x),
+                y: part(at.y, to.y),
+            })?])?;
+            wait(14);
+            Ok(())
+        })
+    });
+    wait(60);
+    release().and(moved)
+}
+
 fn scroll(place: &Place, lines: i16) -> Result<()> {
     place.alive()?;
     let start = cursor()?;
@@ -446,8 +555,15 @@ fn scroll(place: &Place, lines: i16) -> Result<()> {
     Ok(())
 }
 
-/// Visible windows of other programs, front to back.
-fn windows_in_order() -> Vec<HWND> {
+/// Everything visible on the screen, front to back.
+pub(super) fn all_windows() -> Vec<HWND> {
+    all_windows_and_minimized()
+        .into_iter()
+        // SAFETY: only described.
+        .filter(|&hwnd| unsafe { IsIconic(hwnd) } == 0)
+        .collect()
+}
+fn all_windows_and_minimized() -> Vec<HWND> {
     use windows_sys::Win32::{
         Foundation::LPARAM,
         Graphics::Dwm::{DWMWA_CLOAKED, DwmGetWindowAttribute},
@@ -471,11 +587,19 @@ fn windows_in_order() -> Vec<HWND> {
                     (&raw mut cloaked).cast(),
                     size_of::<u32>() as u32,
                 );
-                IsWindowVisible(hwnd) != 0
-                    && cloaked == 0
-                    && GetWindow(hwnd, GW_OWNER).is_null()
-                    && GetWindowLongPtrW(hwnd, GWL_EXSTYLE) as u32 & WS_EX_TOOLWINDOW == 0
+                IsWindowVisible(hwnd) != 0 && cloaked == 0
             }
+        })
+        .collect()
+}
+/// Main windows of other programs, front to back.
+fn windows_in_order() -> Vec<HWND> {
+    all_windows_and_minimized()
+        .into_iter()
+        // SAFETY: only described.
+        .filter(|&hwnd| unsafe {
+            GetWindow(hwnd, GW_OWNER).is_null()
+                && GetWindowLongPtrW(hwnd, GWL_EXSTYLE) as u32 & WS_EX_TOOLWINDOW == 0
         })
         .filter(|&hwnd| !title(hwnd).is_empty())
         .take(60)
@@ -630,7 +754,11 @@ pub(super) struct Worker<'a> {
     pub(super) client: IUIAutomation2,
     pub(super) session: &'a Session,
     pub(super) policy: &'a Policy,
-    pub(super) model: Option<String>,
+    pub(super) brain: Option<Brain>,
+    /// The model takes pictures and the person allows it.
+    pub(super) eyes: bool,
+    /// What the model was shown last. Positions only make sense together with it.
+    sight: Option<Sight>,
     pub(super) place: Option<Place>,
     pub(super) progress: &'a dyn Fn(Value) -> Result<()>,
     talk: Vec<String>,
@@ -667,7 +795,7 @@ pub enum Start {
 }
 pub struct Setup {
     pub policy: Policy,
-    pub model: Option<String>,
+    pub brain: Option<Brain>,
     pub routines: Vec<Routine>,
     pub folder: Option<PathBuf>,
     pub start: Start,
@@ -858,6 +986,7 @@ impl Worker<'_> {
         chosen: Option<Item>,
     ) -> Result<Value> {
         let place = self.here()?;
+        let mut blind = false;
         let item = if let Some(item) = chosen {
             item
         } else {
@@ -879,6 +1008,17 @@ impl Worker<'_> {
                     kind: "edit",
                     label: clean(&name, 120),
                 }
+            } else if self.sight.is_some() && place.in_front() {
+                // The model saw where the text goes, for example on a canvas.
+                blind = true;
+                let element = focused(&self.client, place)?;
+                // SAFETY: the password flag was checked by `focused`.
+                let name = uia(unsafe { element.CurrentName() })?.to_string();
+                Item {
+                    element,
+                    kind: "edit",
+                    label: clean(&name, 120),
+                }
             } else {
                 match fields.len() {
                     0 => return Err("nofield"),
@@ -892,7 +1032,7 @@ impl Worker<'_> {
             field: None,
         };
         let (mut gate, mut risk) = self.rate(&intent, &item.label);
-        if self.composed && risk == Risk::Medium {
+        if (self.composed || blind) && risk == Risk::Medium {
             risk = Risk::High;
             gate = self.policy.gate(&intent, risk, &place.app);
         }
@@ -900,8 +1040,10 @@ impl Worker<'_> {
         self.consent(turn, gate, risk, what.clone())?;
         unchanged(place, &item)?;
         self.with_focus(turn, |place| {
-            // SAFETY: focuses the announced field only.
-            uia(unsafe { item.element.SetFocus() })?;
+            if !blind {
+                // SAFETY: focuses the announced field only.
+                uia(unsafe { item.element.SetFocus() })?;
+            }
             let start = Instant::now();
             loop {
                 let now = focused(&self.client, place)?;
@@ -956,6 +1098,140 @@ impl Worker<'_> {
         self.session.current(turn)?;
         press(&item)?;
         Ok(what)
+    }
+    /// Uses a place the model saw. What is really there decides about the consent, together
+    /// with the model's own words for it.
+    fn pointing(&self, turn: u64, p: &Point) -> Result<Value> {
+        let place = self.here()?;
+        let sight = self.sight.as_ref().ok_or("changed")?;
+        let ends = if p.touch == Touch::Drag {
+            vec![p.at, p.to]
+        } else {
+            vec![p.at]
+        };
+        let spot = |(x, y): (i32, i32)| POINT { x, y };
+        let ours = || {
+            ends.iter()
+                .all(|&at| root(spot(at)).and_then(owner) == Ok(place.pid))
+        };
+        let read = || -> Result<String> {
+            if !ours() {
+                return Err("covered");
+            }
+            let mut names = Vec::new();
+            for &at in &ends {
+                names.extend(self.named_at(spot(at))?);
+            }
+            Ok(names.join(" "))
+        };
+        let real = read()?;
+        let rated = format!("{real} {}", p.label);
+        let around = if spoken::agrees(&rated) {
+            let at = windows::Win32::Foundation::POINT {
+                x: p.at.0,
+                y: p.at.1,
+            };
+            // SAFETY: same apartment. Only names of texts are read from it.
+            let element = unsafe { self.client.ElementFromPoint(at) }.ok();
+            self.question(place, element.as_ref())
+        } else {
+            String::new()
+        };
+        let (gate, risk) = self.rate_with(&Intent::Point(p.clone()), &rated, &around);
+        let label = if real.is_empty() { &p.label } else { &real };
+        let what = json!({"action":p.touch.name(),"label":label,"app":place.app});
+        crate::indicator::mark(spot(p.at));
+        let agreed = self.consent(turn, gate, risk, what.clone());
+        crate::indicator::set(false);
+        agreed?;
+        // The ring has to be gone before the screen is compared.
+        self.pause(turn, 120)?;
+        if read()? != real {
+            return Err("changed");
+        }
+        let now = look::look(&self.client, place)?;
+        if ends.iter().any(|&at| sight.differs(&now, at)) {
+            return Err("changed");
+        }
+        self.with_focus(turn, |_| {
+            if !ours() {
+                return Err("covered");
+            }
+            let before = cursor()?;
+            touch(p.touch, spot(p.at), spot(p.to))?;
+            if self.policy.together {
+                thread::sleep(Duration::from_millis(40));
+                // SAFETY: puts the pointer back where the person left it.
+                unsafe { SetCursorPos(before.x, before.y) };
+            }
+            Ok(())
+        })?;
+        Ok(what)
+    }
+    fn keying(&self, turn: u64, combo: &Combo) -> Result<Value> {
+        let place = self.here()?;
+        let (mut label, mut around) = (String::new(), String::new());
+        // Space presses the focused button.
+        if combo.key == "space"
+            && place.in_front()
+            && let Ok(element) = focused(&self.client, place)
+            && !editable(&element)
+        {
+            // SAFETY: the password flag was checked by `focused`.
+            label = unsafe { element.CurrentName() }
+                .map(|n| clean(&n.to_string(), 120))
+                .unwrap_or_default();
+            around = self.question(place, Some(&element));
+        }
+        let (gate, risk) = self.rate_with(&Intent::Combo(combo.clone()), &label, &around);
+        let what = json!({"action":"key","label":combo.name(),"app":place.app});
+        self.consent(turn, gate, risk, what.clone())?;
+        self.with_focus(turn, |place| {
+            match focused(&self.client, place) {
+                // Games often have no focused element to describe.
+                Ok(_) | Err("unavailable") => {}
+                Err(reason) => return Err(reason),
+            }
+            hold(combo)
+        })?;
+        Ok(what)
+    }
+    /// Takes a picture for the model. Without one, control names have to do.
+    fn see(&mut self, turn: u64, bring: bool) -> Result<Option<String>> {
+        self.sight = None;
+        if !self.eyes {
+            return Ok(None);
+        }
+        let Ok(place) = self.here().cloned() else {
+            return Ok(None);
+        };
+        let mut found = look::look(&self.client, &place);
+        let hidden = found.as_ref().map_or(true, |s| s.shown() < 0.6);
+        if hidden && bring && !self.policy.together && !place.in_front() {
+            match self.free_hands(turn) {
+                Ok(()) => {
+                    if activate(&self.client, &place).is_ok() {
+                        self.pause(turn, 200)?;
+                        found = look::look(&self.client, &place);
+                    }
+                }
+                Err("takeover") => {}
+                Err(reason) => return Err(reason),
+            }
+        }
+        let Ok(mut sight) = found else {
+            return Ok(None);
+        };
+        let size = sight.size();
+        sight.grid = self.brain.as_ref().map_or(size, |b| b.grid(size));
+        let picture = sight.picture()?;
+        self.sight = Some(sight);
+        Ok(Some(picture))
+    }
+    fn screenshot(&self) -> Value {
+        self.sight
+            .as_ref()
+            .map_or(Value::Null, |s| json!({"width":s.grid.0,"height":s.grid.1}))
     }
     fn mark(&self, item: &Item) {
         // SAFETY: reads a rectangle for the ring on screen.
@@ -1092,6 +1368,8 @@ impl Worker<'_> {
             Intent::Show(name) => self.show(turn, &name),
             Intent::Explain { name, english } => self.explain(turn, name, english),
             Intent::Press(name) => self.pressing(turn, &name, chosen),
+            Intent::Point(point) => self.pointing(turn, &point),
+            Intent::Combo(combo) => self.keying(turn, &combo),
             Intent::Type { text, field } => self.typing(turn, &text, field.as_deref(), chosen),
             Intent::Open(name) => self.opening(turn, &name),
             Intent::Switch(name) => {
@@ -1103,18 +1381,15 @@ impl Worker<'_> {
             Intent::Note => self.save_note(),
         }
     }
-    /// The name of the control under the pointer and its window. Fields are left out,
-    /// because their names or contents may be private.
-    fn pointed(&self) -> Result<(String, Place)> {
-        let at = cursor()?;
-        let place = Place::of(root(at)?).map_err(|reason| match reason {
-            "self" | "desktop" => "pointat",
-            other => other,
-        })?;
+    /// The name of the control at a place on the screen. Fields are left out, because their
+    /// names or contents may be private.
+    fn named_at(&self, at: POINT) -> Result<Option<String>> {
         // SAFETY: same apartment. The password flag is checked before a name is read.
         unsafe {
             let point = windows::Win32::Foundation::POINT { x: at.x, y: at.y };
-            let mut element = uia(self.client.ElementFromPoint(point))?;
+            let Ok(mut element) = self.client.ElementFromPoint(point) else {
+                return Ok(None);
+            };
             let walker = uia(self.client.ControlViewWalker())?;
             for _ in 0..3 {
                 if protected(&element)? {
@@ -1129,7 +1404,7 @@ impl Worker<'_> {
                 for text in [element.CurrentName(), element.CurrentHelpText()] {
                     let text = clean(&text.unwrap_or_default().to_string(), 60);
                     if text.chars().any(char::is_alphabetic) {
-                        return Ok((text, place));
+                        return Ok(Some(text));
                     }
                 }
                 match walker.GetParentElement(&element) {
@@ -1138,13 +1413,44 @@ impl Worker<'_> {
                 }
             }
         }
-        Err("noname")
+        Ok(None)
+    }
+    /// The control under the pointer and its window. The name is missing for many icons in
+    /// editing programs and games.
+    fn pointed(&self) -> Result<(Option<String>, Place, POINT)> {
+        let at = cursor()?;
+        let place = Place::of(root(at)?).map_err(|reason| match reason {
+            "self" | "desktop" => "pointat",
+            other => other,
+        })?;
+        Ok((self.named_at(at)?, place, at))
+    }
+    /// Asks the model what the icon under the pointer is.
+    fn recognise(&self, turn: u64, place: &Place, at: POINT) -> Result<String> {
+        let brain = self.brain.as_ref().filter(|_| self.eyes).ok_or("noname")?;
+        let picture = look::look(&self.client, place)
+            .and_then(|s| s.around((at.x, at.y)))
+            .map_err(|_| "noname")?;
+        (self.progress)(json!({"state":"thinking"}))?;
+        let answer = brain.name_icon(&place.app, &picture, &|| self.session.current(turn))?;
+        let name = clean(answer["name"].as_str().unwrap_or(""), 60);
+        if name.is_empty() {
+            return Err("noname");
+        }
+        Ok(name)
     }
     /// Looks the feature up on the web, closes the tab again and returns to the app.
     fn explain(&mut self, turn: u64, name: Option<String>, english: bool) -> Result<Value> {
         let (label, origin) = match name {
             Some(name) => (name, self.here()?.clone()),
-            None => self.pointed()?,
+            None => {
+                let (name, place, at) = self.pointed()?;
+                let name = match name {
+                    Some(name) => name,
+                    None => self.recognise(turn, &place, at)?,
+                };
+                (name, place)
+            }
         };
         let app = origin.app.trim_end_matches(".exe").trim_end_matches(".EXE");
         // Only the program and the control name are searched, never the window title.
@@ -1239,23 +1545,24 @@ impl Worker<'_> {
         result?;
         Ok(json!({"action":"task","label":goal}))
     }
-    fn plan(&self, turn: u64, data: Value) -> Result<Value> {
+    fn plan(&self, turn: u64, data: Value, image: Option<&str>) -> Result<Value> {
         #[cfg(test)]
         if let Some(step) = self.script.borrow_mut().pop_front() {
             return Ok(step);
         }
-        let model = self.model.as_ref().ok_or("nomodel")?;
-        crate::ollama::plan_step(model, data, &|| self.session.current(turn))
+        let brain = self.brain.as_ref().ok_or("nomodel")?;
+        brain.plan_step(data, image, &|| self.session.current(turn))
     }
     fn work(&mut self, turn: u64, goal: &str) -> Result<()> {
-        const LIMIT: usize = 30;
+        // Work by picture takes more and smaller steps.
+        let limit = if self.eyes { 60 } else { 30 };
         let start = Instant::now();
         let mut said: Vec<String> = Vec::new();
         let mut done: Vec<String> = Vec::new();
         let mut last = String::from("nothing yet");
         let mut repeats = 0;
         let mut mistakes = 0;
-        for step in 1..=LIMIT {
+        for step in 1..=limit {
             self.session.current(turn)?;
             if start.elapsed() > Duration::from_secs(15 * 60) {
                 return Err("tasklimit");
@@ -1266,6 +1573,7 @@ impl Worker<'_> {
                     && !matches!(intent, Intent::Task(_) | Intent::Research(_))
                 {
                     self.composed = false;
+                    self.sight = None;
                     last = match self.perform(turn, intent, None) {
                         Ok(mut what) => {
                             what["state"] = json!("done");
@@ -1280,7 +1588,7 @@ impl Worker<'_> {
                 let old = said.len().saturating_sub(8);
                 said.drain(..old);
             }
-            (self.progress)(json!({"state":"task","title":goal,"step":step,"limit":LIMIT}))?;
+            (self.progress)(json!({"state":"task","title":goal,"step":step,"limit":limit}))?;
             self.follow()?;
             let (app, name, mut items) = match self.here() {
                 Ok(place) => (
@@ -1291,14 +1599,15 @@ impl Worker<'_> {
                 Err(_) => Default::default(),
             };
             let scene = describe(&items);
-            let data = json!({"goal":goal,"what_user_said_since":said,"steps_done":done,"last_result":last,"app":app,"window":name,"controls":scene,"steps_left":LIMIT-step});
+            let image = self.see(turn, true)?;
+            let data = json!({"goal":goal,"what_user_said_since":said,"steps_done":done,"last_result":last,"app":app,"window":name,"controls":scene,"screenshot":self.screenshot(),"steps_left":limit-step});
             let words = format!("{goal} {}", said.join(" "));
             let next = match self
-                .plan(turn, data)
-                .and_then(|raw| spoken::step(&raw, &words, &scene))
+                .plan(turn, data, image.as_deref())
+                .and_then(|raw| spoken::step(&raw, &words, &scene, self.sight.as_ref()))
             {
                 Ok(next) => next,
-                Err(reason @ ("invalid" | "notfound" | "unknown" | "incomplete"))
+                Err(reason @ ("invalid" | "notfound" | "unknown" | "incomplete" | "covered"))
                     if mistakes < 3 =>
                 {
                     mistakes += 1;
@@ -1330,14 +1639,19 @@ impl Worker<'_> {
             };
             self.composed = own;
             let label = chosen.as_ref().map_or(String::new(), |c| c.label.clone());
-            let what = format!("{intent:?} {label}");
+            let (what, patience) = match &intent {
+                // Pressing the same arrow a few times is normal, forever is not.
+                Intent::Point(p) => (format!("{} {}", p.touch.name(), p.label), 6),
+                Intent::Combo(c) => (format!("key {}", c.name()), 12),
+                _ => (format!("{intent:?} {label}"), 3),
+            };
             // The same step again and again means the plan does not work.
             repeats = if done.last() == Some(&what) {
                 repeats + 1
             } else {
                 0
             };
-            if repeats >= 3 {
+            if repeats >= patience {
                 return Err("stuck");
             }
             match self.perform_here(turn, intent, chosen) {
@@ -1414,6 +1728,7 @@ impl Worker<'_> {
 
     /// Rules first. The model only sees sentences the rules do not know.
     fn sentence(&mut self, turn: u64, heard: &str) -> Result<Option<Value>> {
+        self.sight = None;
         if let Some(found) = spoken::routine(heard, &self.routines) {
             let routine = self.routines[found?].clone();
             let result = self.run_routine(turn, &routine);
@@ -1428,11 +1743,11 @@ impl Worker<'_> {
                 Intent::Press(_) | Intent::Open(_) | Intent::Switch(_) | Intent::Desktop(_)
             );
             match self.perform(turn, intent, None) {
-                Err("notfound") if retry && self.model.is_some() => {}
+                Err("notfound") if retry && self.brain.is_some() => {}
                 other => return other.map(Some),
             }
         }
-        let Some(model) = self.model.clone() else {
+        let Some(brain) = self.brain.clone() else {
             return Err("unknown");
         };
         (self.progress)(json!({"state":"thinking"}))?;
@@ -1445,11 +1760,11 @@ impl Worker<'_> {
             Err(_) => (String::new(), Vec::new()),
         };
         let scene = describe(&items);
-        let answer = crate::ollama::understand(&model, heard, &app, &scene, &self.talk, &|| {
-            self.session.current(turn)
-        })?;
+        let image = self.see(turn, false)?;
+        let data = json!({"sentence":heard,"earlier":self.talk,"app":app,"controls":scene,"screenshot":self.screenshot()});
+        let answer = brain.understand(data, image.as_deref(), &|| self.session.current(turn))?;
         self.session.current(turn)?;
-        match spoken::choice(&answer, heard, &scene)? {
+        match spoken::choice(&answer, heard, &scene, self.sight.as_ref())? {
             Choice::Say(text) => {
                 self.talk.push(format!("User: {heard}"));
                 self.talk.push(format!("Assistant: {text}"));
@@ -1504,7 +1819,9 @@ pub(in crate::control) fn converse(
         client,
         session,
         policy: &setup.policy,
-        model: setup.model,
+        eyes: false,
+        sight: None,
+        brain: setup.brain,
         place: None,
         progress: &send,
         talk: Vec::new(),
@@ -1521,6 +1838,9 @@ pub(in crate::control) fn converse(
         Some(place) => worker.attach(place)?,
         None => send(json!({"state":"window","app":"","title":""}))?,
     }
+    let able = worker.brain.as_ref().is_some_and(Brain::sees);
+    worker.eyes = able && setup.policy.look;
+    send(json!({"state":"sight","able":able,"on":worker.eyes}))?;
     serve(&mut worker, memory)
 }
 fn serve(worker: &mut Worker<'_>, memory: &Mutex<Option<Place>>) -> Result<()> {
@@ -1559,7 +1879,9 @@ pub(super) fn test_worker<'a>(
         client,
         session,
         policy,
-        model: None,
+        eyes: false,
+        sight: None,
+        brain: None,
         place: None,
         progress,
         talk: Vec::new(),
@@ -1677,7 +1999,7 @@ pub(super) fn test_pointed(client: IUIAutomation2) -> Result<String> {
     let quiet = |_| Ok(());
     test_worker(client, &session, &policy, &quiet)
         .pointed()
-        .map(|found| found.0)
+        .and_then(|found| found.0.ok_or("noname"))
 }
 #[cfg(test)]
 pub(super) fn test_icons() -> Result<Vec<(String, String)>> {
@@ -1685,6 +2007,7 @@ pub(super) fn test_icons() -> Result<Vec<(String, String)>> {
 }
 /// The planner's answers for `live` in the native tests.
 #[cfg(test)]
-pub(super) fn test_script(worker: &Worker<'_>, steps: Vec<Value>) {
+pub(super) fn test_script(worker: &mut Worker<'_>, steps: Vec<Value>, eyes: bool) {
+    worker.eyes = eyes;
     worker.script.replace(steps.into());
 }

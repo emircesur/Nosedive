@@ -1,6 +1,7 @@
 import { styleFor, template } from "./characters";
-import { Channel, invoke } from "@tauri-apps/api/core";
+import { invoke } from "@tauri-apps/api/core";
 import type { Role, Level } from "./wave";
+import { onDevice, reply as answerFrom, type Mind } from "./mind.ts";
 import { context } from "./profile";
 import { spoken } from "./logic.ts";
 import { Listener, phantom, stopWord } from "./listen.ts";
@@ -54,10 +55,10 @@ export async function capture(
     throw e;
   }
 }
-/** On-device call without a time limit. Speaking over a reply ends that reply. */
+/** Whisper hears, the chosen model answers in text, no time limit. Speaking over a reply ends that reply. */
 export async function localLoop(
   s: Stream,
-  model: string,
+  mind: Mind,
   read: (text: string, signal: AbortSignal) => Promise<void>,
   interrupt: boolean,
   halt: () => void,
@@ -114,14 +115,9 @@ export async function localLoop(
         return;
       }
       const question = unanswered;
-      const prompt = await context(role, true, question, history);
+      const prompt = await context(role, onDevice(mind), question, history);
       if (finished || mine !== turn) return;
-      const result = await invoke<{ answer: string }>("ollama_ask", {
-        model,
-        text: prompt,
-        plan: false,
-        progress: new Channel<string>(),
-      }).catch((reason) => {
+      const result = await answerFrom(mind, prompt).catch((reason) => {
         if (mine !== turn) return null;
         throw reason;
       });
