@@ -438,3 +438,20 @@ footer input {
 .prefs > aside {
   padding-bottom: 8px;
 }
+.updates progress {
+  width: 160px;
+  accent-color: var(--accent);
+  vertical-align: middle;
+}
+.updates details {
+  max-height: 210px;
+  overflow: auto;
+  margin: 8px 0;
+}
+.updates li strong {
+  font-size: inherit;
+}
+.updates summary {
+  cursor: pointer;
+  font-weight: 600;
+}

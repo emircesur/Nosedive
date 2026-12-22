@@ -85,6 +85,8 @@ Sürüm imzasız olduğu için Windows SmartScreen uyarabilir. Önce ZIP dosyas�
 Get-FileHash .\Nosedive-Windows-x64.zip -Algorithm SHA256
 ```
 
+Yeni sürüm çıkınca üst çubukta **Yeni sürüm** görünür. Tek tıkla kurulur ve uygulama yeniden açılır. Kontrolü **Ayarlar → Sürüm** bölümünden kapatabilirsin.
+
 Sohbeti ve canlı modu buluta çıkmadan kullanmak için [Ollama](https://ollama.com)'yı başlat ve **Ayarlar → Ollama** bölümünden bir model seç. Diğer seçenekler ve ücretleri [bağlantılar](docs/connections.md) sayfasında.
 
 ## Kontrol sende
