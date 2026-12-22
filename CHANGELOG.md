@@ -2,7 +2,22 @@
 
 ## 0.3.1
 
-Live mode works better with DeepSeek and MiMo, and models are easier to choose.
+See what Nosedive does while it does it, search inside pages with one sentence and talk through Gemini Live.
+
+### New
+
+- **Green pointer.** A second pointer shows what live mode is doing. It rests beside your mouse, flies to each target, sends out a ring when it clicks and says in a few words what is happening. Rings follow your voice, amber means it waits for you, red says what went wrong and a tick means done. Your own mouse passes through it, and it is kept out of the pictures a model gets. You can turn it off.
+- **Search where you are.** Say "search for desk lamps here" and Nosedive finds the search box of the page or app, types and presses Enter. With a model, "show me the books of this author" does the same.
+- **Gemini Live, optional.** Let Gemini listen and speak in live mode. You can interrupt it at any time. It passes your requests on and tells you the result. It does not see your screen and cannot approve anything. You need your own Google API key.
+
+### Better
+
+- "Show me ..." is no longer taken for the name of a button when a model is connected. It used to end with "Nothing with that name is visible".
+- When a single action finds no target, it is retried as a task that looks again and takes another way.
+- Tasks go on as soon as the window stands still after a step. Before, they always waited the same time, even when a page was still loading.
+- Search boxes with suggestions, as on many websites, are recognized as text fields.
+
+### DeepSeek, MiMo and choosing models
 
 - Buttons that a model sees in the picture but that have no readable name now get clicked. Before, some answers ended with "Nothing with that name is visible".
 - If a model's answer cannot be used, it gets one more try and is told why.

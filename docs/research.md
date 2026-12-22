@@ -18,6 +18,8 @@ The [OpenDive bridge](https://github.com/elreco/opendive/blob/da283ed/app/screen
 
 The [Skydive announcement](https://openai.com/index/meet-skydive/) and [launch notes](https://community.openai.com/t/meet-skydive-use-your-computer-at-the-speed-of-thought/1431315) describe voice/text switching, annotation and mouse or double-Escape takeover on macOS. Treat handover as an execution invariant.
 
+Reviewed again on 2026-12-22 from public descriptions only, without reading or running newer code. Freefall describes a pointer that rests beside the mouse, shows rings while listening, shimmers while thinking and leaves a trail on the way to a target. OpenDive describes Gemini Live as its voice. Nosedive draws its own pointer, a folded paper dart, in its own colors, and offers Gemini Live as one of two ways to talk. In Nosedive the voice service has two functions, to pass a request on and to cancel. Permission is read from the transcript of the person's speech, never from a function call. No speed comparison was made. That needs the same computer, model, task and end point for each program.
+
 ## Nodes and mobile
 
 | Source | Interface and consequence |

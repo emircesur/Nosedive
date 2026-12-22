@@ -58,25 +58,32 @@ Then talk or type. One sentence is one action. The desktop itself and password m
 | "open Downloads", "open youtube.com" | Opens one of your folders or a website |
 | "open Photos on my desktop" | Opens a desktop icon. Programs and scripts ask first |
 | "switch to Chrome" | Continues in another open window |
+| "search for desk lamps here" | Finds the search box of the page or app in front, replaces what is in it and presses Enter |
 | "research solar panels" | Reads the web and answers with sources |
 | "save to notes" | Writes the last answer to a text file in `Documents\Nosedive` |
 | "run morning routine" | Runs a [saved command](#saved-commands) |
 | "allow" | Answers the question on screen |
 | "task: make the title bold and save" | Works through [several steps](#tasks) |
-| "where is Export?" | Rings the button without pressing it |
+| "where is Export?" | Points at the button without pressing it |
 | "what does this button do?" | Looks up the button under your pointer, closes the tab and tells you. Or name it: "what does the razor tool do?" |
 | "press Ctrl+S" | With a model: presses keys. Games and editors often need this |
 | "cancel" | Drops the waiting action and keeps listening |
 | "stop" | Ends everything, including the microphone |
 
-Turkish works the same way: "aşağı in", "Ara'ya bas", "Arama alanına Elif yaz", "Not Defteri'ni aç", "masaüstündeki Oyun'a tıkla", "bu tuş ne işe yarıyor?", "Chrome'a geç", "araştır: güneş paneli", "geri al", "notlara kaydet", "sabah rutinini aç", "izin ver", "vazgeç", "dur".
+Turkish works the same way: "aşağı in", "Ara'ya bas", "Arama alanına Elif yaz", "Not Defteri'ni aç", "masaüstündeki Oyun'a tıkla", "bu tuş ne işe yarıyor?", "Chrome'a geç", "burada masa lambası ara", "araştır: güneş paneli", "geri al", "notlara kaydet", "sabah rutinini aç", "izin ver", "vazgeç", "dur".
+
+### The green pointer
+
+<p align="center"><img src="media/pointer-en.png" alt="The pointer while idle, listening, thinking, working, waiting, after an error and when done" width="820"></p>
+
+A second pointer shows what live mode is doing. It rests beside your mouse, flies to the control it is about to use and sends out a ring when it clicks. The words under it are the same as in the strip. It never takes the focus and your mouse passes through it, so it has no stop button of its own: press **Escape twice** or say "stop". Windows 10 version 2004 and later leave it out of screenshots, recordings and the pictures a model gets. On older versions it hides for a moment while a picture is taken. With reduced motion it does not fly, shake or shimmer. Turn it off with **Green pointer** under **Approval settings**.
 
 ### What asks and what does not
 
 | Level | Examples | Default |
 |---|---|---|
 | Low | Scrolling, changing tabs | Runs at once |
-| Medium | Press, type, open, Enter, close tab | Runs after a two second countdown |
+| Medium | Press, type, search, open, Enter, close tab | Runs after a two second countdown |
 | High | Labels such as send, sign in or close. Text typed into a terminal. Enter in chat and mail apps | Asks |
 | Delete and pay | Labels such as delete, remove, buy, order or pay. Card fields. Enter in a terminal. "Yes", "OK" or Enter when the window title or the text next to the button is about deleting or paying | **Always asks. No setting changes this** |
 
@@ -113,6 +120,17 @@ Nosedive reads the names that apps give their controls. Many editors, drawing ar
 ### Ask about a button
 
 While you work in an app, hold the pointer over a button and ask "what does this button do?". Nosedive reads the button's name, searches for it together with the app's name, reads a few pages with your model, closes the tab it opened and answers. The window title is never searched, since it can contain a file name. Some editors draw buttons without readable names. A model that takes pictures then recognizes the icon. Otherwise say the name: "what does the razor tool do?". Without a model, the search results stay open for you to read.
+
+### Talk through Gemini Live
+
+By default, live mode hears you through Whisper and speaks with a Windows or Kokoro voice. Under **Listening and speaking** you can choose Gemini Live instead. Enter a Google API key and pick a model. Google decides which keys can use which model, and the names change, so try another one if the connection does not open.
+
+Gemini hears you, talks back and passes requests on. The model you connected still looks at the window and does the work, so choose one of those too. Your [approval settings](#what-asks-and-what-does-not) stay the same. Only your own words can answer a question. Something Gemini says or passes on cannot.
+
+- Google receives the microphone audio from the start of the session until you mute or end it, including other voices in the room, and the short results it reads to you. It does not get pictures or the names of controls.
+- The microphone turns off at the time limit from **Voice & motion**, ten minutes by default. After you mute it, the connection stays open for one more minute so that the talk key answers at once.
+- The key stays in memory until you close the app.
+- "Hey Nose" can still start a session, but Gemini then hears everything until the session ends.
 
 ### Hey Nose
 
