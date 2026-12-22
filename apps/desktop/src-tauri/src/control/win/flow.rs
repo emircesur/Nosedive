@@ -1130,7 +1130,9 @@ impl Worker<'_> {
             self.entered(place, &item)?;
             self.session.current(turn)?;
             // Older words in the box are replaced.
-            hold(&Combo::read("ctrl+a", Risk::Low).ok_or("invalid")?)?;
+            for keys in ["home", "shift+end"] {
+                hold(&Combo::read(keys, Risk::Low).ok_or("invalid")?)?;
+            }
             inject(&letters(text))?;
             self.clicked(&item);
             // Pages read the box after each letter. Enter only goes to the same box.
@@ -1601,7 +1603,10 @@ impl Worker<'_> {
     }
     fn perform_here(&mut self, turn: u64, intent: Intent, chosen: Option<Item>) -> Result<Value> {
         let before = self.place.clone();
-        let what = self.act(turn, intent.clone(), chosen)?;
+        // Without a result the pointer must not stay at a target.
+        let what = self
+            .act(turn, intent.clone(), chosen)
+            .inspect_err(|_| crate::indicator::set(false))?;
         self.done = match intent {
             Intent::TakeBack | Intent::Note | Intent::Task(_) | Intent::Show(_) => None,
             intent => Some(Done {
