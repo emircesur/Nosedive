@@ -1,0 +1,109 @@
+name: Release
+# A new version on main becomes a draft release. Publishing it stays a manual step.
+on:
+  push:
+    branches: [main]
+  pull_request:
+    paths: [.github/workflows/release.yml, scripts/package-windows.py, scripts/version.py, CHANGELOG.md, Cargo.toml]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      build: ${{ steps.version.outputs.build }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: version
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version=$(python3 scripts/version.py)
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          # A tag exists only after a release was published.
+          if gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/v$version" --silent 2>/dev/null; then
+            echo "v$version is already published."
+            echo "build=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "build=true" >> "$GITHUB_OUTPUT"
+          fi
+  test:
+    needs: plan
+    if: needs.plan.outputs.build == 'true'
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: npm ci
+        working-directory: apps/desktop
+      - run: npm test
+        working-directory: apps/desktop
+      - run: npm run build
+        working-directory: apps/desktop
+      - run: cargo test --locked --workspace
+      - run: cargo test --locked --manifest-path apps/desktop/src-tauri/Cargo.toml
+  windows:
+    needs: plan
+    if: needs.plan.outputs.build == 'true'
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: npm ci
+        working-directory: apps/desktop
+      - run: npm run build
+        working-directory: apps/desktop
+      - run: cargo build --release --locked --workspace
+      - run: cargo build --release --locked --manifest-path apps/desktop/src-tauri/Cargo.toml
+      - run: python scripts/package-windows.py
+      - name: Check the packaged binary
+        shell: bash
+        env:
+          VERSION: ${{ needs.plan.outputs.version }}
+        run: |
+          cd target/packages
+          sha256sum -c Nosedive-Windows-x64.sha256
+          Nosedive-Windows-x64/nosedive.exe --version | tee version.txt
+          grep -qF "$VERSION" version.txt
+          Nosedive-Windows-x64/nosedive.exe run "aşağı kaydır"
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: nosedive-release
+          if-no-files-found: error
+          path: |
+            target/packages/Nosedive-Windows-x64.zip
+            target/packages/Nosedive-Windows-x64.sha256
+  draft:
+    needs: [plan, test, windows]
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Create or refresh the draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: v${{ needs.plan.outputs.version }}
+        run: |
+          python3 scripts/version.py --notes notes.md
+          gh run download "$GITHUB_RUN_ID" --name nosedive-release --dir packages
+          (cd packages && sha256sum -c Nosedive-Windows-x64.sha256)
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release edit "$TAG" --draft --target "$GITHUB_SHA" --title "Nosedive $TAG" --notes-file notes.md
+            gh release upload "$TAG" packages/* --clobber
+          else
+            gh release create "$TAG" packages/* --draft --target "$GITHUB_SHA" --title "Nosedive $TAG" --notes-file notes.md
+          fi
