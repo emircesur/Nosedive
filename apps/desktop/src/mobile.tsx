@@ -1,5 +1,7 @@
-import { AddBot, Agenda, commands, actions, useJobs } from "./team";
-import { names, roles, template } from "./characters";
+import { AddBot, Agenda, ManageBot, commands, actions, useJobs } from "./team";
+import { names, roles, template, useTeam } from "./characters";
+import { CopyReply, Rich, useFollow } from "./message";
+import { bytes } from "./store.ts";
 import { Habitat } from "./habitat";
 import {
   CalendarClock,
@@ -17,6 +19,7 @@ import { Editor, context } from "./profile";
 type Host = {
   profile: (role: string, name: string, save: string | null) => string | null;
   request: (action: string, body: string) => void;
+  remove: (role: string) => boolean;
 };
 declare global {
   interface Window {
@@ -138,6 +141,7 @@ export function Devices({
   );
 }
 export function Mobile() {
+  useTeam();
   const [tab, go] = useState(0),
     [ok, accept] = useState(localStorage.notice === "1"),
     [check, agree] = useState(false);
@@ -176,13 +180,28 @@ export function Mobile() {
     [busy, wait] = useState(false),
     [files, attach] = useState(false);
   const [history, remember] = useState<string[]>([]);
+  const thread = useRef<HTMLDivElement>(null);
+  const follow = useFollow(
+    thread,
+    "",
+    busy ? "thinking" : "idle",
+    role + ":" + tab + ":" + history.length,
+  );
+  const guard = useRef<(() => boolean) | null>(null);
   async function send() {
     if (!paired) {
       navigate(2);
       return;
     }
     if (!chat) {
-      post("preview", { text });
+      // The bridge closes on oversized lines, so stop them here.
+      if (bytes(text) > 512)
+        show(
+          t
+            ? "Komut çok uzun. En fazla 512 bayt gönder."
+            : "Command too long. Send up to 512 bytes.",
+        );
+      else post("preview", { text });
       return;
     }
     if (!chatAllowed || busy) return;
@@ -190,10 +209,7 @@ export function Mobile() {
     show("");
     try {
       const prompt = await context(role, files, text, history);
-      if (
-        new TextEncoder().encode(JSON.stringify({ text: prompt })).length > 2950
-      )
-        throw Error();
+      if (bytes(JSON.stringify({ text: prompt })) > 2950) throw Error();
       remember((h) => [...h.slice(-10), text]);
       post("chat", { text: prompt });
       edit("");
@@ -258,7 +274,9 @@ export function Mobile() {
       if (d.type === "model") {
         wait(false);
         show(t ? "Yerel modele erişilemedi." : "Local model unavailable.");
-        remember((h) => h.slice(0, -1));
+        // Hand the unanswered message back for another try.
+        if (history.length % 2) edit(history.at(-1) ?? "");
+        remember((h) => h.slice(0, h.length - (h.length % 2)));
         return;
       }
       if (d.type === "chatAllowed") {
@@ -309,6 +327,7 @@ export function Mobile() {
     return () => window.removeEventListener("nose", receive);
   });
   function navigate(i: number) {
+    if (guard.current?.()) return;
     post("stop");
     mic(false);
     show("");
@@ -409,18 +428,32 @@ export function Mobile() {
                 </div>
               )}
               {chat ? (
-                <div className="messages">
+                <div
+                  className="messages"
+                  aria-live="polite"
+                  ref={thread}
+                  onScroll={follow}
+                >
                   <div className="mobileName">{names[role]}</div>
                   <div className="bubble">
                     {t
                       ? "Bu oturumda mesajların PC'deki Ollama'ya gider."
                       : "Messages go to Ollama on your PC."}
                   </div>
-                  {history.map((m, i) => (
-                    <div key={i} className={i % 2 ? "bubble" : "bubble mine"}>
-                      {m}
-                    </div>
-                  ))}
+                  {history.map((m, i) =>
+                    i % 2 ? (
+                      <div key={i} className="answer">
+                        <div className="bubble">
+                          <Rich text={m} />
+                        </div>
+                        <CopyReply text={m} tr={t} />
+                      </div>
+                    ) : (
+                      <div key={i} className="bubble mine">
+                        {m}
+                      </div>
+                    ),
+                  )}
                   {busy && <div className="bubble">{s.think}</div>}
                 </div>
               ) : (
@@ -475,6 +508,8 @@ export function Mobile() {
                 <textarea
                   rows={1}
                   placeholder={s.type}
+                  aria-label={s.type}
+                  maxLength={2500}
                   value={text}
                   onChange={(e) => edit(e.target.value)}
                 />
@@ -501,7 +536,12 @@ export function Mobile() {
           ) : tab === 1 ? (
             <section className={"page mobileNose theme-" + template(role)}>
               {editing ? (
-                <Editor role={role} tr={t} close={() => editor(false)} />
+                <Editor
+                  role={role}
+                  tr={t}
+                  close={() => editor(false)}
+                  guard={guard}
+                />
               ) : panel ? (
                 <>
                   <button className="small backTeam" onClick={() => open("")}>
@@ -510,6 +550,13 @@ export function Mobile() {
                   </button>
                   {panel === "add" ? (
                     <AddBot tr={t} add={pick} />
+                  ) : panel === "manage" ? (
+                    <ManageBot
+                      role={role}
+                      tr={t}
+                      close={() => open("")}
+                      removed={() => pick("nose")}
+                    />
                   ) : (
                     <Agenda role={role} tr={t} phone start={device} />
                   )}
@@ -555,6 +602,15 @@ export function Mobile() {
                       <CalendarClock size={16} />
                       {t ? "Zamanla" : "Schedule"}
                     </button>
+                    {role !== "nose" && (
+                      <button
+                        className="small"
+                        disabled={busy}
+                        onClick={() => open("manage")}
+                      >
+                        {t ? "Botu yönet" : "Manage bot"}
+                      </button>
+                    )}
                   </div>
                   {paired && chatAllowed && (
                     <button
@@ -591,6 +647,7 @@ export function Mobile() {
                   <input
                     className="field"
                     value={detail}
+                    aria-label={t ? "Ayrıntı" : "Details"}
                     maxLength={512}
                     onChange={(e) => describe(e.target.value)}
                     placeholder={
@@ -631,6 +688,7 @@ export function Mobile() {
                   type="text"
                   className="field"
                   placeholder={t ? "8 haneli kod" : "8 digit code"}
+                  aria-label={t ? "8 haneli kod" : "8 digit code"}
                   maxLength={8}
                   value={code}
                   onChange={(e) => enter(e.target.value)}

@@ -579,6 +579,8 @@ export function CallPanel({
                 type="password"
                 autoComplete="off"
                 placeholder="Gemini API key"
+                aria-label="Gemini API key"
+                maxLength={1024}
                 className="field"
                 value={google}
                 onChange={(e) => setGoogle(e.target.value)}

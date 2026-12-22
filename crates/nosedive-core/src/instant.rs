@@ -1,4 +1,4 @@
-use crate::command::{Command, KeyAction, validate};
+use crate::command::{Command, KeyAction, Result, validate};
 use std::time::{Duration, Instant};
 
 #[derive(Default)]
@@ -6,10 +6,34 @@ pub struct InstantCommands {
     last_scroll: Option<(Instant, i16)>,
 }
 
+/// Speech recognizers finish sentences with punctuation.
+fn unpunctuated(input: &str) -> &str {
+    input
+        .trim()
+        .trim_end_matches(['.', ',', '!', '?', '…'])
+        .trim_end()
+}
+
 impl InstantCommands {
+    /// For text a person typed or dictated. Model output stays on the strict grammar.
+    pub fn interpret(&mut self, input: &str, now: Instant) -> Result<Command> {
+        if let Some(command) = self.recognize(input, now) {
+            return Ok(command);
+        }
+        input.parse().or_else(|reason| {
+            let (verb, rest) = input.trim().split_once(' ').ok_or(reason)?;
+            let verb = verb.to_ascii_lowercase();
+            // Free text keeps its own punctuation.
+            let rest = match verb.as_str() {
+                "type" | "say" | "task" | "note" | "done" | "visit" => rest,
+                _ => unpunctuated(rest),
+            };
+            format!("{verb} {rest}").parse().map_err(|_| reason)
+        })
+    }
     pub fn recognize(&mut self, input: &str, now: Instant) -> Option<Command> {
         validate(input).ok()?;
-        let original = input.trim();
+        let original = unpunctuated(input);
         let lower = original.replace('İ', "i").to_lowercase();
         let key = |k: &str| Command::Key(KeyAction::Press, k.into());
         let shortcut = |k: &str| {

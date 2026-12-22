@@ -73,10 +73,7 @@ impl Pair {
         let Some(text) = msg["text"].as_str().filter(|t| t.len() <= 512) else {
             return no;
         };
-        let Ok(cmd) = InstantCommands::default()
-            .recognize(text, Instant::now())
-            .map_or_else(|| text.parse(), Ok)
-        else {
+        let Ok(cmd) = InstantCommands::default().interpret(text, Instant::now()) else {
             return json!({"ok":false,"invalid":true});
         };
         let event = Session::new(Mode::DryRun, FIXTURE).preview(&cmd);

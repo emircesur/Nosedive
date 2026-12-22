@@ -2,6 +2,7 @@ import { styleFor, template } from "./characters";
 import { Channel, invoke } from "@tauri-apps/api/core";
 import type { Role, Level } from "./wave";
 import { context } from "./profile";
+import { spoken } from "./logic.ts";
 type Stream = {
   signal: AbortSignal;
   level: Level;
@@ -71,6 +72,7 @@ export async function localLoop(
       finished = true;
       close();
       clearTimeout(timer);
+      if (busy) void invoke("stop_replies").catch(() => {});
       if (failed) reject(Error("voice"));
       else resolve();
     }
@@ -80,8 +82,17 @@ export async function localLoop(
       const question = await invoke<string>("transcribe", {
         samples,
         language: lang,
+      }).catch((reason) => {
+        if (reason === "empty") return "";
+        throw reason;
       });
       if (finished) return;
+      if (!spoken(question)) {
+        // A cough or background noise should not end the call.
+        busy = false;
+        state("open");
+        return;
+      }
       const text = await context(role, true, question, history);
       if (finished) return;
       const reply = await invoke<{ answer: string }>("ollama_ask", {

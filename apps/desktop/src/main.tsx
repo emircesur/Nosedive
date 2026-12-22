@@ -1,7 +1,10 @@
 import { Pet } from "./pet";
+import { Boundary } from "./crash";
+import { CopyReply, Retry, Rich, useFollow } from "./message";
+import { bytes } from "./store.ts";
 import { useJobs } from "./team";
 import { type Role } from "./characters";
-import { names } from "./characters";
+import { names, useTeam } from "./characters";
 import { LogicalSize } from "@tauri-apps/api/dpi";
 import { Studio, type Entry } from "./studio";
 import { context } from "./profile";
@@ -161,6 +164,7 @@ function App() {
     lang === "tr"
       ? "Ollama ve seçilen yerel modeli kontrol et."
       : "Check Ollama and the selected local model.";
+  useTeam();
   const { ready: due } = useJobs();
   const [autoAgenda, reviewAgenda] = useState(0);
   const [journal, record] = useState<Entry[]>([]);
@@ -176,10 +180,13 @@ function App() {
     localModel || active?.model || model,
   ]);
   const history = threads[threadKey] ?? [];
-  const tail = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    tail.current?.scrollIntoView({ block: "end" });
-  }, [response, history.length, phase]);
+  const box = useRef<HTMLDivElement>(null);
+  const follow = useFollow(
+    box,
+    response,
+    phase,
+    threadKey + ":" + history.length + ":" + tab,
+  );
   const rec = useRef<MediaRecorder | null>(null);
   const previous = useRef(-1),
     serial = useRef(0),
@@ -251,6 +258,7 @@ function App() {
     wantsAudio.current = false;
     const active = rec.current;
     if (active?.state === "recording") active.stop();
+    if (phase === "thinking") void invoke("stop_replies").catch(() => {});
     if (phase === "login") void invoke("sign_out").catch(() => {});
     setPhase("idle");
     setResponse("");
@@ -305,6 +313,11 @@ function App() {
     const attempt = ++serial.current;
     setResponse("");
     if (!inStudio) setText(value);
+    if (isChat && bytes(value) > 4096) {
+      setResponse(s.tooLong);
+      setPhase("error");
+      return;
+    }
     setPhase("thinking");
     try {
       let output: string;
@@ -364,6 +377,9 @@ function App() {
         model: s.modelFail,
         plan: s.invalidPlan,
         access: s.access,
+        size: s.tooLong,
+        incomplete: s.cutOff,
+        login: s.chatFail,
       };
       if (serial.current === attempt) {
         setResponse(
@@ -641,7 +657,9 @@ function App() {
             go(settings && fromStudio.current ? 1 : back ? 0 : 3),
           )}
         {control("min", s.min, () => {
-          go(0);
+          // Never leave a microphone or desktop task running out of sight.
+          if (live || audio.call || ["opening", "listening"].includes(phase))
+            go(0);
           if (native) void getCurrentWindow().minimize();
         })}
         {control("close", s.exit, () => {
@@ -737,7 +755,7 @@ function App() {
                     className="small"
                     onClick={() => {
                       remember({});
-                      void invoke("sign_out");
+                      void invoke("sign_out").catch(() => {});
                       pick("");
                       setModels([]);
                       select("dry");
@@ -825,6 +843,20 @@ function App() {
         <Studio
           key={audio.role + String(autoAgenda)}
           autoAgenda={!!autoAgenda}
+          removed={(id) => {
+            reset();
+            compose("");
+            remember((old) =>
+              id.startsWith("bot-")
+                ? Object.fromEntries(
+                    Object.entries(old).filter(
+                      ([key]) => JSON.parse(key)[0] !== id,
+                    ),
+                  )
+                : old,
+            );
+            audio.choose("nose");
+          }}
           audio={audio}
           reduced={reduced}
           voice={voice}
@@ -903,7 +935,12 @@ function App() {
                   {t ? "Temizle" : "Clear"}
                 </button>
               </div>
-              <div className="messages" aria-live="polite">
+              <div
+                className="messages"
+                aria-live="polite"
+                ref={box}
+                onScroll={follow}
+              >
                 {!history.length && !pending && (
                   <div className="bubble">
                     {loadFailed
@@ -918,16 +955,33 @@ function App() {
                           destination}
                   </div>
                 )}
-                {history.map((m, i) => (
-                  <div className={i % 2 ? "bubble" : "bubble mine"} key={i}>
-                    {m}
-                  </div>
-                ))}
+                {history.map((m, i) =>
+                  i % 2 ? (
+                    <div className="answer" key={i}>
+                      <div className="bubble">
+                        <Rich text={m} />
+                      </div>
+                      <CopyReply text={m} tr={t} />
+                    </div>
+                  ) : (
+                    <div className="bubble mine" key={i}>
+                      {m}
+                    </div>
+                  ),
+                )}
                 {pending && text && <div className="bubble mine">{text}</div>}
                 {(pending || phase === "error") && (
-                  <div className="bubble">{response || status}</div>
+                  <div className="bubble">
+                    {response && phase === "thinking" ? (
+                      <Rich text={response} />
+                    ) : (
+                      response || status
+                    )}
+                  </div>
                 )}
-                <div ref={tail} />
+                {phase === "error" && !!text.trim() && (
+                  <Retry tr={t} onClick={() => void send(text)} />
+                )}
               </div>
             </>
           ) : (
@@ -1103,11 +1157,13 @@ function App() {
   );
 }
 createRoot(document.getElementById("root")!).render(
-  "__NOSE_PET__" in window ? (
-    <Pet />
-  ) : window.NosediveAndroid ? (
-    <Mobile />
-  ) : (
-    <App />
-  ),
+  <Boundary>
+    {"__NOSE_PET__" in window ? (
+      <Pet />
+    ) : window.NosediveAndroid ? (
+      <Mobile />
+    ) : (
+      <App />
+    )}
+  </Boundary>,
 );

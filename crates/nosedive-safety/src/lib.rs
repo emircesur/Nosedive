@@ -45,8 +45,18 @@ impl Scene<'_> {
         }
     }
 }
+/// Lowercase and fold Turkish i variants. Plain lowercasing turns SİL into "si̇l"
+/// and KALDIR into "kaldir", which would slip past the word list.
+fn folded(text: &str) -> String {
+    text.to_lowercase()
+        .chars()
+        .filter(|&c| c != '\u{307}')
+        .map(|c| if c == 'ı' { 'i' } else { c })
+        .collect()
+}
+/// All words are stored in folded form.
 pub fn sensitive(label: &str) -> bool {
-    let s = label.to_lowercase();
+    let s = folded(label);
     [
         "send",
         "submit",
@@ -72,13 +82,18 @@ pub fn sensitive(label: &str) -> bool {
         "exit",
         "gönder",
         "sil",
-        "kaldır",
-        "satın",
+        "kaldir",
+        "çöp",
+        "satin",
+        "sipariş",
         "öde",
+        "havale",
         "parola",
         "şifre",
+        "oturum aç",
+        "giriş yap",
         "kapat",
-        "çık",
+        "çik",
     ]
     .iter()
     .any(|v| s.contains(v))
@@ -211,8 +226,20 @@ mod tests {
             "Sil",
             "Öde",
             "Kapat",
+            "SİL",
+            "KALDIR",
+            "SATIN AL",
+            "ŞİFRE",
+            "ÇIKIŞ",
+            "Çıkış yap",
+            "SİPARİŞ VER",
+            "GİRİŞ YAP",
+            "DELETE",
         ] {
-            assert!(sensitive(word))
+            assert!(sensitive(word), "{word}")
+        }
+        for word in ["Ara", "İLERİ", "Kaydet", "Dışa aktar", "Gizlilik", "Search"] {
+            assert!(!sensitive(word), "{word}")
         }
     }
     #[test]

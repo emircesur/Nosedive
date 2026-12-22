@@ -22,6 +22,9 @@ export function slots(data: string): Job[] {
             typeof x.action === "string" &&
             typeof x.detail === "string" &&
             Number.isFinite(x.at) &&
+            // Dates outside this range cannot be shown by the picker.
+            x.at > 0 &&
+            x.at < 4102444800000 &&
             ["once", "daily", "weekly"].includes(x.repeat),
         )
       : [];

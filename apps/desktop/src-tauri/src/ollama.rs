@@ -1,4 +1,5 @@
 //! Explicit local text provider. No automatic pulls, redirects, proxy, or cloud fallback.
+use crate::turn::{Turn, Turns};
 use serde_json::{Value, json};
 use std::{
     io::{BufRead, BufReader, Read},
@@ -156,12 +157,13 @@ pub async fn ollama_prepare(model: String) -> Result<()> {
 }
 
 pub(crate) fn phone(model: &str, text: &str) -> Result<String> {
+    let turn = Turns::default().begin();
     let root = if cfg!(test) {
         "http://127.0.0.1:17856/api"
     } else {
         LOCAL
     };
-    let reply = ask(root, model, text, false, |_| Ok(()))?;
+    let reply = ask(root, model, text, false, &turn, |_| Ok(()))?;
     Ok(reply["answer"]
         .as_str()
         .ok_or("ollama")?
@@ -174,12 +176,14 @@ fn ask(
     model: &str,
     text: &str,
     plan: bool,
-    emit: impl FnMut(&str) -> Result<()>,
+    turn: &Turn,
+    mut emit: impl FnMut(&str) -> Result<()>,
 ) -> Result<Value> {
     if text.trim().is_empty() || text.len() > 4096 {
         return Err("invalid");
     }
     let info = inspect(root, model)?;
+    turn.check()?;
     let mut body = json!({"model":model,"stream":true,"messages":[
         {"role":"system","content":crate::providers::instructions(plan)},
         {"role":"user","content":text}],"options":{"num_predict":if plan{256}else{1024},"temperature":0}});
@@ -196,7 +200,10 @@ fn ask(
     if !res.status().is_success() {
         return Err("ollama");
     }
-    let answer = decode(res.body_mut().as_reader(), emit)?;
+    let answer = decode(res.body_mut().as_reader(), |chunk| {
+        turn.check()?;
+        emit(chunk)
+    })?;
     crate::providers::finish(answer, plan)
 }
 
@@ -208,13 +215,15 @@ pub async fn ollama_list() -> Result<Vec<String>> {
 }
 #[tauri::command]
 pub async fn ollama_ask(
+    turns: tauri::State<'_, Turns>,
     model: String,
     text: String,
     plan: bool,
     progress: Channel<String>,
 ) -> Result<Value> {
+    let turn = turns.begin();
     tauri::async_runtime::spawn_blocking(move || {
-        ask(LOCAL, &model, &text, plan, |chunk| {
+        ask(LOCAL, &model, &text, plan, &turn, |chunk| {
             if !plan {
                 progress.send(chunk.to_owned()).map_err(|_| "cancelled")?
             }
@@ -305,6 +314,7 @@ mod tests {
             model,
             "Reply only with the number equal to 16 + 26.",
             false,
+            &Turns::default().begin(),
             |part| {
                 emitted.push_str(part);
                 Ok(())
@@ -324,6 +334,7 @@ mod tests {
             model,
             "Point to the Search field. Output the single command point #1",
             true,
+            &Turns::default().begin(),
             |_| Ok(()),
         )
         .unwrap();

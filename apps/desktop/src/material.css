@@ -327,7 +327,7 @@ h1 svg,
 .liveStatus b {
   color: var(--accent);
 }
-.error strong,
+.error .stage strong,
 aside {
   color: #ac3245;
 }

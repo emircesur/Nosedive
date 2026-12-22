@@ -1,4 +1,5 @@
 //! Explicit, session-only API destinations. No custom URLs, hidden retries or billing fallback.
+use crate::turn::{Turn, Turns};
 use serde_json::{Value, json};
 use std::{
     io::{BufRead, BufReader, Read},
@@ -106,6 +107,7 @@ impl Connection {
         text: &str,
         instructions: &str,
         progress: Option<&Channel<String>>,
+        turn: &Turn,
     ) -> Result<String> {
         let request = crate::chat::http().post(self.endpoint);
         let request = if self.vendor == Vendor::Claude {
@@ -126,7 +128,7 @@ impl Connection {
         if !res.status().is_success() {
             return Err("request");
         }
-        decode(res.body_mut().as_reader(), self.vendor, |delta| {
+        decode(res.body_mut().as_reader(), self.vendor, turn, |delta| {
             if let Some(channel) = progress {
                 channel.send(delta.to_owned()).map_err(|_| "cancel")?
             }
@@ -138,11 +140,13 @@ impl Connection {
 fn decode(
     input: impl Read,
     vendor: Vendor,
+    turn: &Turn,
     mut emit: impl FnMut(&str) -> Result<()>,
 ) -> Result<String> {
     let mut output = String::new();
     let mut stopped = false;
     for line in BufReader::new(input.take(2 * 1024 * 1024)).lines() {
+        turn.check()?;
         let line = line.map_err(|_| "stream")?;
         let Some(raw) = line.strip_prefix("data:") else {
             continue;
@@ -236,6 +240,7 @@ pub fn finish(answer: String, plan: bool) -> Result<Value> {
 #[tauri::command]
 pub async fn api_ask(
     keys: tauri::State<'_, Keys>,
+    turns: tauri::State<'_, Turns>,
     provider: String,
     model: String,
     text: String,
@@ -249,8 +254,14 @@ pub async fn api_ask(
     if destination(&provider)?.1 != current.endpoint || current.model != model {
         return Err("destination");
     }
+    let turn = turns.begin();
     tauri::async_runtime::spawn_blocking(move || {
-        let answer = current.request(&text, &instructions(plan), (!plan).then_some(&progress))?;
+        let answer = current.request(
+            &text,
+            &instructions(plan),
+            (!plan).then_some(&progress),
+            &turn,
+        )?;
         finish(answer, plan)
     })
     .await
@@ -303,20 +314,26 @@ mod tests {
     }
     #[test]
     fn stream_rejects_truncation_and_never_forwards_private_blocks() {
+        let turn = Turns::default().begin();
         let start = "data: {\"choices\":[{\"delta\":{\"content\":\"Hi\",\"reasoning_content\":\"hidden\"}}]}\n";
-        assert!(decode(start.as_bytes(), Vendor::DeepSeek, |_| Ok(())).is_err());
+        assert!(decode(start.as_bytes(), Vendor::DeepSeek, &turn, |_| Ok(())).is_err());
         let end = "data: {\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}]}\ndata: [DONE]\n";
         let mut chunks = String::new();
-        let result = decode(format!("{start}{end}").as_bytes(), Vendor::Plan, |s| {
-            chunks.push_str(s);
-            Ok(())
-        })
+        let result = decode(
+            format!("{start}{end}").as_bytes(),
+            Vendor::Plan,
+            &turn,
+            |s| {
+                chunks.push_str(s);
+                Ok(())
+            },
+        )
         .unwrap();
         assert_eq!(result, "Hi");
         assert_eq!(chunks, "Hi");
         let raw = "data: {\"type\":\"content_block_delta\",\"delta\":{\"type\":\"text_delta\",\"text\":\"ok\"}}\ndata: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"end_turn\"}}\ndata: {\"type\":\"message_stop\"}\n";
         assert_eq!(
-            decode(raw.as_bytes(), Vendor::Claude, |_| Ok(())).unwrap(),
+            decode(raw.as_bytes(), Vendor::Claude, &turn, |_| Ok(())).unwrap(),
             "ok"
         );
     }

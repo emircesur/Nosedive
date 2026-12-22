@@ -3,6 +3,7 @@ import type { Entry } from "./studio";
 import { Avatar, type Role } from "./wave";
 import { useState, useRef, useEffect } from "react";
 import { Channel, invoke } from "@tauri-apps/api/core";
+import { MAX_RECIPES, recipeList } from "./store.ts";
 import "./live.css";
 
 const eng = {
@@ -48,6 +49,9 @@ const eng = {
   allow: "Allow once",
   help: "Double Esc to stop",
   fill: "New field contents",
+  goal: "Task steps",
+  again: "Back to this task",
+  retry: "Try again",
   verify: "Rechecking target",
   reset: "Choose another",
   submitted: "The app accepted the request. Check the result.",
@@ -112,6 +116,9 @@ const tur: typeof eng = {
   allow: "Bir kez izin ver",
   help: "Durdurmak için iki kez Esc",
   fill: "Alanın yeni içeriği",
+  goal: "Görev adımları",
+  again: "Bu göreve dön",
+  retry: "Yeniden dene",
   verify: "Hedef tekrar denetleniyor",
   reset: "Yeni hedef seç",
   submitted: "Uygulama isteği kabul etti. Sonucu kontrol et.",
@@ -189,7 +196,7 @@ export function Live({
   const [action, pick] = useState<Action>(draft ? "assist" : "point");
   const [value, edit] = useState(draft.trim());
   const [saved, save] = useState<string[]>(() =>
-    JSON.parse(localStorage["recipes-" + role] || "[]"),
+    recipeList(localStorage["recipes-" + role]),
   );
   function storeRecipes(next: string[]) {
     save(next);
@@ -284,11 +291,14 @@ export function Live({
       say(
         next.state === "error"
           ? s.blocked
-          : next.state === "submitted"
-            ? s.submitted
-            : next.state === "ended"
-              ? s.ended
-              : s.reset,
+          : next.state === "submitted" ||
+              next.state === "ended" ||
+              next.state === "verified" ||
+              next.state === "limit" ||
+              next.state === "marked" ||
+              next.state === "input"
+            ? s[next.state]
+            : s.reset,
       );
       if (!task) edit("");
       accept(false);
@@ -405,7 +415,7 @@ export function Live({
                       : "type Elif > press Search"
                     : s.fill
                 }
-                aria-label={s.fill}
+                aria-label={task ? s.goal : s.fill}
                 autoComplete="off"
                 spellCheck="false"
               />
@@ -458,7 +468,8 @@ export function Live({
               <button
                 className="small"
                 disabled={
-                  !valid || (!saved.includes(value) && saved.length >= 10)
+                  !valid ||
+                  (!saved.includes(value) && saved.length >= MAX_RECIPES)
                 }
                 onClick={() =>
                   storeRecipes(
@@ -484,7 +495,11 @@ export function Live({
                 ? tr
                   ? "Yerel kurallar"
                   : "Local rules"
-                : "Ollama · " + model}
+                : model.startsWith("auto:")
+                  ? (tr
+                      ? "Yerel kurallar + Ollama · "
+                      : "Local rules + Ollama · ") + model.slice(5)
+                  : "Ollama · " + model}
             </p>
           )}
           {task && windows.length > 1 && (
@@ -578,6 +593,17 @@ export function Live({
               }}
             >
               {tr ? "Sonraki pencereyi incele" : "Review next window"}
+            </button>
+          )}
+          {phase === "error" && (
+            <button
+              className="primary"
+              onClick={() => {
+                accept(false);
+                show({ state: "idle" });
+              }}
+            >
+              {task ? s.again : s.retry}
             </button>
           )}
           <button className="small" onClick={reset}>

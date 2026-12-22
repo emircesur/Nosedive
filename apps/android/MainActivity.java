@@ -99,6 +99,16 @@ public final class MainActivity extends Activity {
                 }
             }catch(IOException e){return null;}
         }
+        // Custom bots only. Built-in companions keep their notes.
+        @JavascriptInterface public boolean remove(String role){
+            if(!role.matches("bot-[0-9a-f]{32}"))return false;
+            File folder=new File(getFilesDir(),"nose/"+role);
+            for(String name:new String[]{"heart.md","memory.md"}){
+                File path=new File(folder,name);
+                if(path.exists()&&!path.delete())return false;
+            }
+            return !folder.exists()||folder.delete();
+        }
         @JavascriptInterface public void request(String action,String body){
             if(body.length()>4096)return;
             runOnUiThread(()->{

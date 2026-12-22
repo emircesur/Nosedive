@@ -16,8 +16,9 @@ export const en = {
   modelFail: "Check the model name and availability.",
   apiFail: "Check the API key, model, network and provider access.",
   streaming: "Receiving reply",
-  cloudHint:
-    "Only submitted text goes to the selected provider. Plans also include a synthetic scene and command examples.",
+  tooLong: "This message is too long. Shorten it to about 4,000 characters.",
+  cutOff:
+    "The reply was cut off. Ask for a shorter answer or split the request.",
   plan: "Preview plan",
   planHint:
     "Describe a task on the sample search form. Plans stop at the first blocked step or approval.",
@@ -40,13 +41,11 @@ export const en = {
   send: "Send request",
   mic: "Voice input",
   ready: "Ready",
-  idle: "Type a command or try one below.",
   listen: "Listening",
   think: "Thinking",
   transcribe: "Transcribing locally",
   fail: "Couldn’t complete the request",
   cancel: "Stop",
-  close: "Close",
   done: "Preview ready",
   local: "Local only",
   noAction: "Nothing executed",
@@ -56,22 +55,16 @@ export const en = {
   unknown: "Unknown command. Try “scroll down” or “click #3”.",
   samples: ["Scroll down", "New tab", "Click #3"],
   help: "Double Esc to stop",
-  apps: "Connections",
   signin: "Continue with ChatGPT",
   out: "Sign out",
   other: "Use another account",
   waiting: "Finish sign-in in your browser",
   account:
     "Your eligible ChatGPT plan covers text requests. Usage limits apply. Sign-in lasts until you quit.",
-  cloud: "Text → ChatGPT",
-  cloudInfo: "Only the text you send goes to ChatGPT. No screen or microphone.",
   connectError: "Check browser approval, plan access and network, then retry.",
   chatFail: "Response unavailable. Check plan access or sign in again.",
-  voiceInfo:
-    "Allow voice only through your local whisper-server on 127.0.0.1:8178. Hold Ctrl+Space here or toggle the mic.",
   voiceError:
     "Check microphone permission and the local Whisper server. Try 0.1–30 seconds of speech.",
-  voiceNeeded: "Enable local voice in Connections first.",
   copy: "Copy MCP command",
   copied: "Copied",
   claude:
@@ -83,8 +76,6 @@ export const en = {
   example: "Point 320 180",
   motion: "Reduce movement",
   lang: "Türkçe",
-  time: "Local processing",
-  retry: "Retry",
   input: "Ask Nosedive",
   connect: "ChatGPT plan",
   back: "Back",
@@ -107,8 +98,8 @@ export const tr: typeof en = {
   modelFail: "Model adını ve erişimini kontrol et.",
   apiFail: "API anahtarını, modeli, bağlantını ve erişimini kontrol et.",
   streaming: "Yanıt geliyor",
-  cloudHint:
-    "Seçtiğin sağlayıcıya yazıp gönderdiğin metin gider. Planlara örnek ekran tanımı ve komutlar eklenir.",
+  tooLong: "Mesaj çok uzun. Yaklaşık 4.000 karaktere kısalt.",
+  cutOff: "Yanıt yarıda kesildi. Daha kısa bir yanıt iste veya isteği böl.",
   plan: "Planı önizle",
   planHint:
     "Örnek arama formunda bir görev tarif et. Plan, engel veya onay gereken ilk adımda durur.",
@@ -131,13 +122,11 @@ export const tr: typeof en = {
   send: "İsteği gönder",
   mic: "Sesli giriş",
   ready: "Hazır",
-  idle: "Bir komut yaz veya aşağıdan bir örnek seç.",
   listen: "Dinliyorum",
   think: "Düşünüyorum",
   transcribe: "Yerel olarak yazıya çevriliyor",
   fail: "İstek tamamlanamadı",
   cancel: "Durdur",
-  close: "Kapat",
   done: "Önizleme hazır",
   local: "Yalnızca yerel",
   noAction: "İşlem yapılmadı",
@@ -147,24 +136,17 @@ export const tr: typeof en = {
   unknown: "Komut tanınmadı. “Aşağı kaydır” veya “click #3” dene.",
   samples: ["Aşağı kaydır", "Yeni sekme", "Click #3"],
   help: "Durdurmak için iki kez Esc",
-  apps: "Bağlantılar",
   signin: "ChatGPT ile devam et",
   out: "Oturumu kapat",
   other: "Farklı hesap kullan",
   waiting: "Girişi tarayıcında tamamla",
   account:
     "Metin istekleri uygun ChatGPT planını kullanır. Kullanım sınırları geçerli. Uygulamayı kapatınca oturum sona erer.",
-  cloud: "Metin → ChatGPT",
-  cloudInfo:
-    "Yalnızca gönderdiğin metin ChatGPT’ye gider. Ekran ve mikrofon paylaşılmaz.",
   connectError: "Tarayıcı onayını, plan erişimini ve bağlantını kontrol et.",
   chatFail:
     "Yanıt alınamadı. Plan erişimini kontrol et veya yeniden giriş yap.",
-  voiceInfo:
-    "Sese yalnızca yerel 127.0.0.1:8178 adresindeki whisper-server ile izin ver. Burada Ctrl+Boşluk tuşlarını basılı tut veya mikrofona dokun.",
   voiceError:
     "Mikrofon iznini ve yerel Whisper sunucusunu kontrol et. 0,1–30 saniye konuş.",
-  voiceNeeded: "Önce Bağlantılar’dan yerel sesi etkinleştir.",
   copy: "MCP komutunu kopyala",
   copied: "Kopyalandı",
   claude:
@@ -176,8 +158,6 @@ export const tr: typeof en = {
   example: "Point 320 180",
   motion: "Hareketi azalt",
   lang: "English",
-  time: "Yerel işlem",
-  retry: "Yeniden dene",
   input: "Nosedive’a sor",
   connect: "ChatGPT planı",
   back: "Geri",

@@ -1,4 +1,5 @@
 //! Sign in with ChatGPT for open-source clients. Credentials never cross the webview boundary.
+use crate::turn::{Turn, Turns};
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD as BASE};
 use jsonwebtoken::{Algorithm, DecodingKey, Validation, decode, decode_header, jwk::JwkSet};
 use serde_json::{Value, json};
@@ -335,9 +336,14 @@ pub fn sign_out(account: tauri::State<'_, Account>) -> Result<()> {
     Ok(())
 }
 
-fn read_answer(input: impl Read, progress: Option<&tauri::ipc::Channel<String>>) -> Result<String> {
+fn read_answer(
+    input: impl Read,
+    turn: &Turn,
+    progress: Option<&tauri::ipc::Channel<String>>,
+) -> Result<String> {
     let mut answer = String::new();
     for line in BufReader::new(input.take(2 * 1024 * 1024)).lines() {
+        turn.check()?;
         let line = line.map_err(|_| "stream")?;
         let Some(payload) = line.strip_prefix("data:") else {
             continue;
@@ -352,10 +358,11 @@ fn read_answer(input: impl Read, progress: Option<&tauri::ipc::Channel<String>>)
                 }
             }
             Some("response.completed") if !answer.trim().is_empty() => return Ok(answer),
-            Some("error" | "response.failed" | "response.incomplete") => return Err("stream"),
+            Some("response.incomplete") => return Err("incomplete"),
+            Some("error" | "response.failed") => return Err("stream"),
             _ => {}
         }
-        if answer.len() > 8192 {
+        if answer.len() > 16384 {
             return Err("size");
         }
     }
@@ -365,6 +372,7 @@ fn read_answer(input: impl Read, progress: Option<&tauri::ipc::Channel<String>>)
 #[tauri::command]
 pub async fn ask(
     account: tauri::State<'_, Account>,
+    turns: tauri::State<'_, Turns>,
     model: String,
     text: String,
     plan: bool,
@@ -381,11 +389,17 @@ pub async fn ask(
         }
         auth.access.clone()
     };
+    let turn = turns.begin();
     tauri::async_runtime::spawn_blocking(move||{
         let mut res=http().post(format!("{API}/responses")).header("Authorization",format!("Bearer {token}"))
-            .send_json(json!({"model":model,"stream":true,"store":false,"instructions":crate::providers::instructions(plan),"input":[{"role":"user","content":text}]})).map_err(|_|"request")?;
+            .send_json(json!({"model":model,"stream":true,"store":false,"instructions":crate::providers::instructions(plan),"input":[{"role":"user","content":text}]})).map_err(|e|match e{
+                ureq::Error::StatusCode(401|403)=>"login",
+                ureq::Error::StatusCode(429|402)=>"quota",
+                ureq::Error::StatusCode(400|404)=>"model",
+                _=>"request",
+            })?;
         if !res.status().is_success(){return Err("request")}
-        let output=read_answer(res.body_mut().as_reader(),(!plan).then_some(&progress))?;
+        let output=read_answer(res.body_mut().as_reader(),&turn,(!plan).then_some(&progress))?;
         crate::providers::finish(output,plan)
     }).await.map_err(|_|"worker")?
 }
@@ -426,11 +440,13 @@ mod tests {
     }
     #[test]
     fn no_partial_success() {
+        let turn = Turns::default().begin();
         let delta = "data: {\"type\":\"response.output_text.delta\",\"delta\":\"Hi\"}\n";
-        assert!(read_answer(delta.as_bytes(), None).is_err());
+        assert!(read_answer(delta.as_bytes(), &turn, None).is_err());
         assert_eq!(
             read_answer(
                 format!("{delta}data: {{\"type\":\"response.completed\"}}\n").as_bytes(),
+                &turn,
                 None
             )
             .unwrap(),

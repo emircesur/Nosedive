@@ -1,4 +1,6 @@
-import { AddBot, Agenda, useJobs } from "./team";
+import { AddBot, Agenda, ManageBot, useJobs } from "./team";
+import { recipeList } from "./store.ts";
+import { CopyReply, Retry, Rich, useFollow } from "./message";
 import { template } from "./characters";
 import { Image as Landscape, CalendarClock } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
@@ -19,6 +21,7 @@ import {
   Phone,
   Plus,
   Settings2,
+  Palette,
   ShieldCheck,
   Square,
   Trash2,
@@ -76,7 +79,23 @@ function Sheet({
     return () => d.close();
   }, []);
   return (
-    <dialog className="sheet" ref={ref} onCancel={close}>
+    <dialog
+      className="sheet"
+      ref={ref}
+      onCancel={(e) => {
+        // The page decides, so unsaved notes survive a stray Escape.
+        if (e.target !== e.currentTarget) return;
+        e.preventDefault();
+        close();
+      }}
+      onClose={(e) => {
+        // Browsers may still force a dialog shut. Keep unsaved notes on screen.
+        if (e.target === e.currentTarget && e.currentTarget.isConnected) {
+          e.currentTarget.showModal();
+          close();
+        }
+      }}
+    >
       <button
         className="icon dismiss"
         aria-label={tr ? "Kapat" : "Close"}
@@ -91,6 +110,7 @@ function Sheet({
 
 type Props = {
   autoAgenda: boolean;
+  removed: (role: Role) => void;
   audio: Sound;
   reduced: boolean;
   voice: boolean;
@@ -114,6 +134,7 @@ type Props = {
 };
 export function Studio({
   autoAgenda,
+  removed,
   audio,
   reduced,
   voice,
@@ -143,9 +164,12 @@ export function Studio({
   const [sheet, open] = useState(autoAgenda ? "agenda" : ""),
     [expand, setExpand] = useState(false);
   const scroll = useRef<HTMLDivElement>(null);
+  const follow = useFollow(scroll, answer, state, role + ":" + history.length);
+  const guard = useRef<(() => boolean) | null>(null);
   const name = names[role];
   const voiceSetup = () => go(3, 3);
   const close = () => {
+    if (guard.current?.()) return;
     if (sheet === "voice") audio.stop();
     open("");
   };
@@ -166,7 +190,7 @@ export function Studio({
       : route.replace(/^auto:/, t ? "Kurallar + " : "Rules + ");
   const empty = !history.length && !pending && state !== "error";
   const log = profileEvents.filter((e) => e.role === role).slice(0, 5);
-  const saved = JSON.parse(localStorage["recipes-" + role] || "[]") as string[];
+  const saved = recipeList(localStorage["recipes-" + role]);
   const modelLabel = model
     ? localModel
       ? "Ollama · " + model
@@ -175,10 +199,6 @@ export function Studio({
       ? "Model seç"
       : "Choose model";
   const openModel = () => open("model");
-  useEffect(() => {
-    const m = scroll.current;
-    if (m) m.scrollTop = m.scrollHeight;
-  }, [history.length, answer, state, role]);
   function submit() {
     if (pending) reset();
     else if (!model) openModel();
@@ -193,6 +213,21 @@ export function Studio({
           <span>{t ? "Karakter ve hafıza" : "Profile & memory"}</span>
           <ChevronRight />
         </button>
+        {role !== "nose" && (
+          <button className="manageLink" onClick={() => open("manage")}>
+            <Palette />
+            <span>
+              {role.startsWith("bot-")
+                ? t
+                  ? "İsim, görünüm ve silme"
+                  : "Name, look & delete"
+                : t
+                  ? "Ekipten çıkar"
+                  : "Remove from team"}
+            </span>
+            <ChevronRight />
+          </button>
+        )}
         <button className="decisionLink" onClick={() => open("decide")}>
           <Brain />
           <span>
@@ -357,7 +392,7 @@ export function Studio({
             <PanelRight size={19} />
           </button>
         </div>
-        <div className="transcript" ref={scroll} key={role}>
+        <div className="transcript" ref={scroll} key={role} onScroll={follow}>
           {empty ? (
             <div className="intro">
               {scene && (
@@ -392,7 +427,8 @@ export function Studio({
               {history.map((m, i) => (
                 <div key={i} className={i % 2 ? "reply" : "reply user"}>
                   {i % 2 === 1 && <Avatar role={role} />}
-                  <div>{m}</div>
+                  <div>{i % 2 ? <Rich text={m} /> : m}</div>
+                  {i % 2 === 1 && <CopyReply text={m} tr={t} />}
                 </div>
               ))}
               {pending && draft && state === "thinking" && (
@@ -401,9 +437,21 @@ export function Studio({
                 </div>
               )}
               {(pending || state === "error") && (
-                <div className="reply">
+                <div
+                  className={"reply" + (state === "error" ? " failed" : "")}
+                  role={state === "error" ? "alert" : undefined}
+                >
                   <Avatar role={role} state={state} />
-                  <div>{answer || status}</div>
+                  <div>
+                    {answer && state === "thinking" ? (
+                      <Rich text={answer} />
+                    ) : (
+                      answer || status
+                    )}
+                  </div>
+                  {state === "error" && !!model && !!draft.trim() && (
+                    <Retry tr={t} onClick={send} />
+                  )}
                 </div>
               )}
             </div>
@@ -531,7 +579,9 @@ export function Studio({
           ) : sheet === "details" ? (
             controls()
           ) : sheet === "edit" ? (
-            <Editor role={role} tr={t} close={close} />
+            <Editor role={role} tr={t} close={close} guard={guard} />
+          ) : sheet === "manage" ? (
+            <ManageBot role={role} tr={t} close={close} removed={removed} />
           ) : sheet === "decide" ? (
             <Decisions role={role} tr={t} close={close} />
           ) : sheet === "model" ? (

@@ -1,4 +1,5 @@
-import { memo, useId } from "react";
+import { memo, useId, useSyncExternalStore } from "react";
+import { parsed } from "./store.ts";
 import "./characters.css";
 
 const presets = ["dash", "pip", "sage", "poppy", "echo"] as const;
@@ -17,6 +18,7 @@ export function team() {
 }
 export function enlist(id: Role) {
   localStorage.noseRoster = [...new Set([...team(), id])].join(",");
+  changed();
 }
 export const names: Record<string, string> = {
   nose: "Nose",
@@ -64,8 +66,25 @@ type Custom = {
   base: Preset;
 };
 const custom = new Map<Role, Custom>();
+let revision = 0;
+const watchers = new Set<() => void>();
+function changed() {
+  revision++;
+  watchers.forEach((notify) => notify());
+}
+/** Re-render when a bot is renamed, restyled, added or removed. */
+export function useTeam() {
+  return useSyncExternalStore(
+    (notify) => {
+      watchers.add(notify);
+      return () => watchers.delete(notify);
+    },
+    () => revision,
+  );
+}
 function register(row: Custom) {
   if (
+    !row ||
     !/^bot-[0-9a-f]{32}$/.test(row.id) ||
     typeof row.name !== "string" ||
     !row.name.trim() ||
@@ -85,11 +104,61 @@ function register(row: Custom) {
     "Follow the role and preferences explicitly supplied by the user.";
 }
 if (typeof localStorage !== "undefined") {
-  try {
-    for (const row of JSON.parse(localStorage.noseTeam || "[]")) register(row);
-  } catch {
-    /* Existing profiles are left on disk. */
-  }
+  // Damaged rows are skipped. Existing profiles are left on disk.
+  const rows = parsed<unknown>(localStorage.noseTeam, []);
+  if (Array.isArray(rows)) rows.forEach(register);
+}
+const bases: Preset[] = [
+  "dash",
+  "poppy",
+  "pip",
+  "pip",
+  "dash",
+  "dash",
+  "echo",
+  "sage",
+  "poppy",
+  "sage",
+];
+export type Look = { name: string; shape: number; color: number };
+export function lookOf(id: Role): Look | undefined {
+  return custom.get(id);
+}
+export function restyle(id: Role, { name, shape, color }: Look) {
+  const row = custom.get(id);
+  if (!row || !name.trim()) return;
+  const next = { ...row, name: name.trim(), shape, color, base: bases[color] };
+  localStorage.noseTeam = JSON.stringify(
+    [...custom.values()].map((x) => (x.id === id ? next : x)),
+  );
+  custom.set(id, next);
+  names[id] = next.name;
+  changed();
+}
+/** Hide a built-in companion. Its notes, tasks and schedule stay on this device. */
+export function dismiss(id: Role) {
+  localStorage.noseRoster = team()
+    .filter((x) => x !== id && !x.startsWith("bot-"))
+    .join(",");
+  changed();
+}
+/** Delete a custom bot after its profile folder is gone. */
+export async function removeBot(id: Role, erase: (id: Role) => Promise<void>) {
+  if (!custom.has(id)) return;
+  await erase(id);
+  localStorage.noseTeam = JSON.stringify(
+    [...custom.values()].filter((x) => x.id !== id),
+  );
+  localStorage.noseRoster = team()
+    .filter((x) => x !== id)
+    .join(",");
+  for (const key of ["sound-", "route-", "recipes-"])
+    localStorage.removeItem(key + id);
+  custom.delete(id);
+  roles.splice(roles.indexOf(id), 1);
+  delete names[id];
+  delete styleFor[id];
+  changed();
 }
 export async function createBot(
   name: string,
@@ -98,22 +167,12 @@ export async function createBot(
   persist: (id: Role) => Promise<void>,
 ) {
   const id: Role = `bot-${Array.from(crypto.getRandomValues(new Uint8Array(16)), (x) => x.toString(16).padStart(2, "0")).join("")}`;
-  const base: Preset = [
-    "dash",
-    "poppy",
-    "pip",
-    "pip",
-    "dash",
-    "dash",
-    "echo",
-    "sage",
-    "poppy",
-    "sage",
-  ][color] as Preset;
+  const base = bases[color];
   await persist(id);
   const row = { id, name: name.trim(), shape, color, base };
   localStorage.noseTeam = JSON.stringify([...custom.values(), row]);
   register(row);
+  changed();
   return id;
 }
 export function template(id: Role): Preset {
@@ -205,6 +264,7 @@ export const Avatar = memo(function Avatar({
   role: Role;
   state?: string;
 }) {
+  useTeam();
   const uid = "nose" + useId().replace(/[^a-z0-9]/gi, "");
   const fill = (id: string) => "url(#" + uid + id + ")";
   const bot = custom.get(role);

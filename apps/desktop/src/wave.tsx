@@ -1,4 +1,11 @@
-import { Avatar, team, names, type Role, specialty } from "./characters";
+import {
+  Avatar,
+  team,
+  names,
+  useTeam,
+  type Role,
+  specialty,
+} from "./characters";
 export { Avatar, roles, type Role } from "./characters";
 import { useEffect, useRef, type RefObject } from "react";
 import mark from "./mark.svg";
@@ -154,7 +161,12 @@ export function Dock({
   return (
     <nav className="dock">
       {[AudioLines, Shapes, Smartphone, SlidersHorizontal].map((I, i) => (
-        <button key={i} onClick={() => go(i)} aria-pressed={tab === i}>
+        <button
+          key={i}
+          onClick={() => go(i)}
+          aria-pressed={tab === i}
+          aria-current={tab === i ? "page" : undefined}
+        >
           <I size={phone ? 22 : 18} />
           {
             (tr
@@ -175,6 +187,7 @@ export function Faces({
   role: Role;
   choose: (v: Role) => void;
 }) {
+  useTeam();
   return (
     <div className="faces">
       {team().map((id) => (
