@@ -19,11 +19,10 @@ struct Page {
 
 impl Worker<'_> {
     /// The visible tab. Page text goes to the selected model only.
-    fn page(&self) -> Result<Page> {
+    pub(super) fn document(&self) -> Result<IUIAutomationElement> {
         let place = self.here()?;
-        // SAFETY: references stay in this apartment. Only the page itself is read here,
-        // never a form field.
-        let (document, text, url) = unsafe {
+        // SAFETY: the reference stays in this apartment.
+        unsafe {
             let root = uia(self
                 .client
                 .ElementFromHandle(windows::Win32::Foundation::HWND(place.window())))?;
@@ -31,7 +30,15 @@ impl Worker<'_> {
                 UIA_ControlTypePropertyId,
                 &UIA_DocumentControlTypeId.0.into(),
             ))?;
-            let page = uia(root.FindFirst(TreeScope_Descendants, &rule))?;
+            uia(root.FindFirst(TreeScope_Descendants, &rule))
+        }
+    }
+    fn page(&self) -> Result<Page> {
+        let place = self.here()?;
+        let page = self.document()?;
+        // SAFETY: references stay in this apartment. Only the page itself is read here,
+        // never a form field.
+        let (document, text, url) = unsafe {
             let url = page
                 .GetCurrentPatternAs::<IUIAutomationValuePattern>(UIA_ValuePatternId)
                 .and_then(|v| v.CurrentValue())
@@ -261,6 +268,18 @@ pub(super) fn test_follow(worker: &Worker<'_>, turn: u64) {
     worker.go_back(turn).unwrap();
     let again = worker.loaded(turn, &next.text).unwrap();
     assert!(again.text.contains("Paneller 22 derece"), "{}", again.text);
+    // The search box of the page, not the address bar, and its old words are gone.
+    let what = worker
+        .searching(turn, "Mehmet Berk Yaltırık", None)
+        .unwrap();
+    assert!(
+        what["label"].as_str().unwrap().contains("marka ara"),
+        "{what}"
+    );
+    let found = worker.loaded(turn, &again.text).unwrap();
+    assert!(found.url.contains("/next?q=Mehmet"), "{}", found.url);
+    worker.go_back(turn).unwrap();
+    let again = worker.loaded(turn, &found.text).unwrap();
     // A tab with another page stays open, the visited one closes.
     worker
         .close_visited(turn, &["https://ornek.test/".into()])

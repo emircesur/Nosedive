@@ -1,4 +1,6 @@
 /** Finds sentences in a stream of 32 ms microphone frames. No audio is kept after a sentence. */
+import { GEMINI_MODELS, type GeminiModel } from "./gemini.ts";
+
 const LOUD = 0.095;
 /** While Nosedive speaks, only a clearly louder voice counts, so it does not hear itself. */
 const LOUD_OVER_SPEECH = 0.2;
@@ -147,6 +149,11 @@ export type LiveSetup = {
   notes: boolean;
   /** The model may look at the window. */
   look: boolean;
+  /** The green pointer that shows what happens on the screen. */
+  pointer: boolean;
+  /** Who listens and speaks: this app's own speech settings or Gemini Live. */
+  ear: "app" | "gemini";
+  gemini: GeminiModel;
   /** Programs with their own rule. Deleting and paying always ask. */
   apps: { app: string; rule: Rule }[];
 };
@@ -163,6 +170,9 @@ export const liveDefaults: LiveSetup = {
   voice: true,
   notes: false,
   look: true,
+  pointer: true,
+  ear: "app",
+  gemini: GEMINI_MODELS[0],
   apps: [],
 };
 /** Damaged or unknown values return to the careful default. */
@@ -192,6 +202,9 @@ export function liveSetup(raw: unknown): LiveSetup {
     voice: saved.voice !== false,
     notes: saved.notes === true,
     look: saved.look !== false,
+    pointer: saved.pointer !== false,
+    ear: one(saved.ear, ["app", "gemini"] as const, d.ear),
+    gemini: one(saved.gemini, GEMINI_MODELS, d.gemini),
     apps: (Array.isArray(saved.apps) ? saved.apps : [])
       .filter(
         (a): a is LiveSetup["apps"][number] =>

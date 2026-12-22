@@ -1152,6 +1152,7 @@ function App() {
           ) : panel === 1 ? (
             <ApiSettings
               s={s}
+              tr={t}
               active={api}
               onChange={(next) => {
                 remember({});

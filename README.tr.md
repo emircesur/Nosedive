@@ -37,11 +37,15 @@ bas Başlat > doğrula Continue | yaz Elif > bas Kaydet > doğrula Continue
 
 <p align="center"><img src="docs/media/live-tr.png" alt="Canlı mod geri sayarken, onay isterken ve araştırma sorusunu yanıtlarken" width="820"></p>
 
-**Canlı** bölümünü aç, bütün bilgisayarda ya da tek pencerede başlat, sonra konuş ya da yaz: "aşağı in", "Ara'ya bas", "Elif yaz", "araştır: güneş paneli". Kaydırma hemen olur. Basma ve yazma iki saniye bekler, o sırada "dur" diyebilirsin. Gönderme önce sorar. Bunları genel olarak veya uygulama başına değiştirebilirsin. **Silme ve ödeme her zaman sorar.**
+**Canlı** bölümünü aç, bütün bilgisayarda ya da tek pencerede başlat, sonra konuş ya da yaz: "aşağı in", "Ara'ya bas", "Elif yaz", "burada masa lambası ara", "araştır: güneş paneli". Kaydırma hemen olur. Basma ve yazma iki saniye bekler, o sırada "dur" diyebilirsin. Gönderme önce sorar. Bunları genel olarak veya uygulama başına değiştirebilirsin. **Silme ve ödeme her zaman sorar.**
 
 "Başlığı kalın yap ve kaydet" gibi bütün bir işi de verebilirsin. O çalışırken konuşarak düzeltirsin. Görevler bağladığın modeli kullanır: ChatGPT, Claude, DeepSeek, MiMo ya da Ollama ile yerel bir model. Görüntü alabilen modeller pencereyi de görür. Böylece birçok düzenleme programındaki gibi adı okunamayan düğmelere de tıklayıp sürükleyebilir. [Neyi görür](docs/windows-control.md#looking-at-the-screen).
 
-Onayı tıklayarak ya da sesle ver. Hiç dokunmadan başlamak için "Hey Nose" de, kayıtlı adımları tek cümleyle çalıştır, son işlemi "geri al" ile topla, araştırma yanıtlarını not olarak sakla.
+<p align="center"><img src="docs/media/pointer-tr.png" alt="Yeşil imlecin bütün durumları" width="820"></p>
+
+Yeşil imleç her hedefe uçar ve her tıklamayı gösterir. Ne yapıldığını hep görürsün, kendi farene de karışmaz.
+
+Onayı tıklayarak ya da sesle ver. Yerel Whisper ile konuş ya da kendi anahtarınla [Gemini Live](docs/windows-control.md#talk-through-gemini-live) dinleyip yanıtlasın. Hiç dokunmadan başlamak için "Hey Nose" de, kayıtlı adımları tek cümleyle çalıştır, son işlemi "geri al" ile topla, araştırma yanıtlarını not olarak sakla.
 
 Fareyi oynattığında Nosedive bekleyen işlemi bırakır. Yan yana çalışmak istersen **Birlikte çalış** seçeneğini aç. [Bütün komutlar ve ayarlar](docs/windows-control.md#live-mode).
 

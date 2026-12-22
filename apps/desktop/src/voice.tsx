@@ -215,6 +215,8 @@ export function useSound(lang: string) {
     [call, calling] = useState(""),
     [since, began] = useState(0),
     [error, fail] = useState("");
+  /** The Gemini key, for calls and live mode. Gone when the app closes. */
+  const [google, setGoogle] = useState("");
   const job = useRef<AbortController | null>(null);
   const level = useRef(0);
   function stop() {
@@ -365,6 +367,8 @@ export function useSound(lang: string) {
     change,
     key,
     connected,
+    google,
+    setGoogle,
     say,
     talk,
     stop,
@@ -608,8 +612,7 @@ export function CallPanel({
   settings: () => void;
   voice: boolean;
 }) {
-  const { role, tr, cfg, call, connected, start } = audio;
-  const [google, setGoogle] = useState("");
+  const { role, tr, cfg, call, connected, start, google, setGoogle } = audio;
   const local = cfg.call === "local",
     gem = cfg.call === "gemini";
   const ready =

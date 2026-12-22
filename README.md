@@ -37,11 +37,15 @@ press Start > check Continue | type Elif > press Save > check Continue
 
 <p align="center"><img src="docs/media/live-en.png" alt="Live mode counting down, asking for approval and answering a research question" width="820"></p>
 
-Open **Live**, start it on the whole computer or in one window, and speak or type: "scroll down", "press Search", "type Elif", "research solar panels". Scrolling runs at once. Pressing and typing wait two seconds, so you can say "stop". Sending asks first. You can change this, also per app. **Deleting and paying always ask.**
+Open **Live**, start it on the whole computer or in one window, and speak or type: "scroll down", "press Search", "type Elif", "search for desk lamps here", "research solar panels". Scrolling runs at once. Pressing and typing wait two seconds, so you can say "stop". Sending asks first. You can change this, also per app. **Deleting and paying always ask.**
 
 Give it a whole task such as "make the title bold and save" and keep talking to correct it while it works. Tasks use the model you connect: ChatGPT, Claude, DeepSeek, MiMo or a local one through Ollama. A model that takes pictures also sees the window, so it can click and drag where buttons have no readable names, as in many editors. [What it sees](docs/windows-control.md#looking-at-the-screen).
 
-Approve with a click or by voice. Say "Hey Nose" to start without touching anything, run saved steps with one sentence, say "undo" to take the last one back, and keep research answers as notes.
+<p align="center"><img src="docs/media/pointer-en.png" alt="The green pointer in each of its states" width="820"></p>
+
+A green pointer flies to each target and shows every click, so you always see what happens. It never gets in the way of your own mouse.
+
+Approve with a click or by voice. Talk through local Whisper, or let [Gemini Live](docs/windows-control.md#talk-through-gemini-live) listen and answer with your own key. Say "Hey Nose" to start without touching anything, run saved steps with one sentence, say "undo" to take the last one back, and keep research answers as notes.
 
 Move the mouse and Nosedive lets go. Prefer to keep working next to it? Turn on **Work together**. [All commands and settings](docs/windows-control.md#live-mode).
 

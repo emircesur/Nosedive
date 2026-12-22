@@ -2,7 +2,7 @@
 //! consent it needs. Nothing here touches the desktop, so every rule runs in tests.
 use super::sight::Sight;
 use nosedive_core::command::validate;
-use serde_json::Value;
+use serde_json::{Value, json};
 use std::time::Duration;
 
 pub type Result<T> = std::result::Result<T, &'static str>;
@@ -153,7 +153,7 @@ impl Combo {
         "insert",
     ];
     /// Enter has its own action with its own rules. The Windows key is left out.
-    fn read(text: &str, harm: Risk) -> Option<Self> {
+    pub fn read(text: &str, harm: Risk) -> Option<Self> {
         let text = text.trim().to_ascii_lowercase();
         let mut combo = Self {
             ctrl: false,
@@ -227,6 +227,8 @@ pub enum Intent {
         text: String,
         field: Option<String>,
     },
+    /// Puts the words into the search box of the app or page in front and presses Enter.
+    Search(String),
     Open(String),
     Switch(String),
     Research(String),
@@ -558,8 +560,89 @@ pub fn runs(file: &str) -> bool {
     })
 }
 
+/// "Burada Mehmet Berk Yaltırık ara", "Bu sitede kulaklık ara" or "search for lamps here".
+fn search_here(original: &str) -> Option<Intent> {
+    let raw: Vec<_> = original.split_whitespace().collect();
+    let words: Vec<_> = raw.iter().map(|w| plain(w)).collect();
+    let is = |i: usize, text: &str| words.get(i).is_some_and(|w| w == text);
+    let place = |i: usize| match words.get(i).map(String::as_str) {
+        Some("burada" | "sitede" | "sayfada") => 1,
+        Some("bu") if is(i + 1, "sitede") || is(i + 1, "sayfada") => 2,
+        _ => 0,
+    };
+    let count = words.len();
+    let found = if is(count.checked_sub(1)?, "ara") || is(count - 1, "arat") {
+        let end = count - 1;
+        match [2, 1].into_iter().find(|&n| end > n && place(end - n) == n) {
+            Some(n) => raw[..end - n].to_vec(),
+            None if place(0) > 0 => raw.get(place(0)..end)?.to_vec(),
+            None => return None,
+        }
+    } else if is(0, "search") {
+        let tail = [("here", 1), ("on this site", 3), ("on this page", 3)]
+            .into_iter()
+            .find(|(end, n)| count > *n && words[count - n..].join(" ") == *end);
+        match tail {
+            Some((_, n)) if is(1, "for") => raw.get(2..count - n)?.to_vec(),
+            Some((_, n)) => raw.get(1..count - n)?.to_vec(),
+            None if is(1, "here") && is(2, "for") => raw.get(3..)?.to_vec(),
+            None => return None,
+        }
+    } else {
+        return None;
+    };
+    let text = found.join(" ");
+    let mut text = trimmed(&text);
+    // "Mehmet Berk Yaltırık'ı ara" searches for the name without its ending.
+    if let Some((base, end)) = text.rsplit_once(['\'', '’'])
+        && ["i", "u", "ü", "yi", "yu", "yü", "ni", "nu", "nü"].contains(&plain(end).as_str())
+    {
+        text = base;
+    }
+    let text = unquoted(text);
+    (!text.is_empty()).then(|| Intent::Search(text.to_owned()))
+}
+/// "Göster" and "show me" may point at a button or ask for something not on screen yet.
+pub fn may_ask_to_see(heard: &str) -> bool {
+    let words = plain(heard);
+    words.ends_with("göster") || words.starts_with("show me ")
+}
+/// Which text field is the search box. `labels` hold everything the field says about itself.
+pub fn search_box(labels: &[String]) -> Option<usize> {
+    let about = |label: &str| {
+        let label = plain(label);
+        label.contains("search")
+            || label.contains("arama")
+            || label
+                .split(' ')
+                .any(|w| ["ara", "arayin", "aratin", "bul", "find", "query"].contains(&w))
+    };
+    labels
+        .iter()
+        .position(|l| about(l))
+        .or_else(|| (labels.len() == 1 && plain(&labels[0]).is_empty()).then_some(0))
+}
+/// Whether every word goes back to something the person said, apart from its ending.
+fn echoes(text: &str, said: &str) -> bool {
+    let said = plain(said);
+    plain(text).split(' ').all(|word| {
+        let all = word.chars().count();
+        let need = if all < 4 { all } else { (all / 2 + 1).max(4) };
+        said.split(' ').any(|heard| {
+            word.chars()
+                .zip(heard.chars())
+                .take_while(|(a, b)| a == b)
+                .count()
+                >= need
+        })
+    })
+}
+
 fn phrase(original: &str, words: &str) -> Option<Intent> {
-    if let Some(found) = question(original).or_else(|| on_desktop(original)) {
+    if let Some(found) = question(original)
+        .or_else(|| on_desktop(original))
+        .or_else(|| search_here(original))
+    {
         return Some(found);
     }
     let list: Vec<_> = words.split(' ').collect();
@@ -948,6 +1031,16 @@ pub fn risk(intent: &Intent, label: &str, app: &str, around: &str) -> Risk {
         }
         Intent::Key(k) if k.harmless() && (browser(app) || !k.for_tabs()) => Risk::Low,
         Intent::Key(_) if enter && runs_commands(app) => Risk::Critical,
+        // It ends with Enter, so it is rated like that key.
+        Intent::Search(_) => {
+            if irreversible(label) || irreversible(around) || runs_commands(app) {
+                Risk::Critical
+            } else if high || sends_on_enter(app) {
+                Risk::High
+            } else {
+                Risk::Medium
+            }
+        }
         Intent::Open(_) | Intent::Desktop(_) if runs(label) => Risk::High,
         Intent::Key(_)
         | Intent::Press(_)
@@ -997,6 +1090,8 @@ pub fn take_back(done: &Intent, kind: &str, label: &str, app: &str) -> Reverse {
             _ => Reverse::Nothing,
         },
         Intent::Type { .. } => undo(),
+        Intent::Search(_) if browser(app) => key(Key::Back),
+        Intent::Search(_) => undo(),
         Intent::Point(p) if p.touch == Touch::Drag => undo(),
         Intent::Combo(c) if c.ctrl || c.key == "delete" => undo(),
         Intent::Press(_) => match kind {
@@ -1218,11 +1313,68 @@ impl Policy {
 }
 
 /// What the model may answer. The app rebuilds the action from it and rates it again.
+#[derive(Debug, PartialEq)]
 pub enum Choice {
     Act(Intent, Option<usize>),
     Say(String),
 }
 /// Actions that only exist while the model sees a picture.
+/// Services without a fixed answer format mix up fields that mean the same. A button they
+/// saw but that has no id becomes a click at its position. Nothing here lowers a risk.
+fn mend(raw: &Value, controls: &[Value], sight: Option<&Sight>) -> Value {
+    let mut raw = raw.clone();
+    if !raw.is_object() {
+        return raw;
+    }
+    for name in ["id", "x", "y", "to_x", "to_y"] {
+        let number = match &raw[name] {
+            Value::Null => Some(0.0),
+            Value::String(s) => s.trim().parse().ok(),
+            Value::Number(n) => n.as_f64(),
+            _ => None,
+        };
+        if let Some(n) = number.filter(|n| (0.0..1e6).contains(n)) {
+            raw[name] = json!(n.round() as u64);
+        }
+    }
+    if raw["text"].is_null() {
+        raw["text"] = json!("");
+    }
+    if raw["harm"].is_null() {
+        // Left out, so the person is asked.
+        raw["harm"] = json!("send");
+    }
+    let listed = raw["id"]
+        .as_u64()
+        .is_some_and(|i| i > 0 && i <= controls.len() as u64);
+    let placed = raw["x"] != 0 || raw["y"] != 0;
+    let text = raw["text"].as_str().unwrap_or("").trim().to_owned();
+    if raw["do"] == "press" && !listed && !text.is_empty() {
+        let labels = controls.iter().map(|c| c["label"].as_str().unwrap_or(""));
+        if let Ok(i) = matching(&text, labels) {
+            raw["id"] = json!(i + 1);
+        } else if sight.is_some() && placed {
+            raw["do"] = json!("click");
+        }
+    } else if raw["do"] == "click" && listed && !placed {
+        raw["do"] = json!("press");
+    }
+    raw
+}
+/// Tells the model why its answer could not be used.
+pub fn hint(reason: &str, sees: bool) -> String {
+    let what = match reason {
+        "covered" => "that place is hidden behind something else",
+        "notfound" => "no listed control has that id",
+        _ => "the answer did not follow the format",
+    };
+    let how = if sees {
+        "Press needs a listed id. If the target is in the screenshot without an id, use click with its x,y and put its name into text."
+    } else {
+        "Press needs a listed id."
+    };
+    format!("Your last answer could not be used: {what}. {how}")
+}
 fn seen(raw: &Value, sight: Option<&Sight>) -> Result<Option<Intent>> {
     let touch = match raw["do"].as_str().ok_or("invalid")? {
         "click" => Some(Touch::Click),
@@ -1267,12 +1419,18 @@ fn seen(raw: &Value, sight: Option<&Sight>) -> Result<Option<Intent>> {
         harm,
     })))
 }
+/// The listed text field with this id. Without one, the worker finds the search box.
+fn field(id: usize, controls: &[Value]) -> Option<usize> {
+    id.checked_sub(1)
+        .filter(|&i| controls.get(i).is_some_and(|c| c["kind"] == "edit"))
+}
 pub fn choice(
     raw: &Value,
     heard: &str,
     controls: &[Value],
     sight: Option<&Sight>,
 ) -> Result<Choice> {
+    let raw = &mend(raw, controls, sight);
     if let Some(intent) = seen(raw, sight)? {
         return Ok(Choice::Act(intent, None));
     }
@@ -1302,7 +1460,7 @@ pub fn choice(
         "type" => {
             // Only words the user actually said can be typed.
             if !named(text) || validate(text).is_err() || text.len() > MAX_TEXT {
-                return Err("unknown");
+                return Err("unsaid");
             }
             let i = if id == 0 { None } else { Some(target()?) };
             if i.is_some_and(|i| controls[i]["kind"] != "edit") {
@@ -1318,7 +1476,7 @@ pub fn choice(
         }
         "open" => {
             if !named(text) || text.len() > 100 {
-                return Err("unknown");
+                return Err("unsaid");
             }
             Choice::Act(Intent::Open(text.to_owned()), None)
         }
@@ -1336,6 +1494,20 @@ pub fn choice(
             },
             None,
         ),
+        "search" => {
+            if text.is_empty() || text.len() > 200 || validate(text).is_err() {
+                return Err("invalid");
+            }
+            if !echoes(text, heard) {
+                return Err("unsaid");
+            }
+            Choice::Act(Intent::Search(text.to_owned()), field(id, controls))
+        }
+        "show" => {
+            let i = target()?;
+            let label = controls[i]["label"].as_str().ok_or("invalid")?;
+            Choice::Act(Intent::Show(label.to_owned()), Some(i))
+        }
         // The goal is always the person's own sentence, never the model's version of it.
         "task" => Choice::Act(Intent::Task(heard.to_owned()), None),
         "scroll_down" => Choice::Act(Intent::Scroll(3), None),
@@ -1355,6 +1527,7 @@ pub enum Move {
     Finish(String),
 }
 pub fn step(raw: &Value, said: &str, controls: &[Value], sight: Option<&Sight>) -> Result<Move> {
+    let raw = &mend(raw, controls, sight);
     if let Some(intent) = seen(raw, sight)? {
         return Ok(Move::Act(intent, None, false));
     }
@@ -1365,6 +1538,11 @@ pub fn step(raw: &Value, said: &str, controls: &[Value], sight: Option<&Sight>) 
         "finish" => Move::Finish(short()),
         "ask" if !text.is_empty() => Move::Ask(short()),
         "wait" => Move::Wait,
+        "search" if usable => {
+            let id = raw["id"].as_u64().unwrap_or(0) as usize;
+            let intent = Intent::Search(text.to_owned());
+            Move::Act(intent, field(id, controls), !echoes(text, said))
+        }
         "switch" if usable => Move::Act(Intent::Switch(text.to_owned()), None, false),
         // Unlike a single command, a task may open what its goal needs.
         "open" if usable => Move::Act(Intent::Open(text.to_owned()), None, false),
@@ -1457,7 +1635,6 @@ pub fn followable(label: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use serde_json::json;
     fn press(s: &str) -> Option<Intent> {
         Some(Intent::Press(s.into()))
     }
@@ -1792,6 +1969,70 @@ mod tests {
         assert_eq!(problems("a", &[]), [0]);
     }
     #[test]
+    fn searching_in_the_app_or_page_in_front() {
+        let search = |s: &str| Some(Intent::Search(s.into()));
+        for (said, words) in [
+            ("burada Mehmet Berk Yaltırık ara", "Mehmet Berk Yaltırık"),
+            ("Bu sitede kablosuz kulaklık ara.", "kablosuz kulaklık"),
+            ("Mehmet Berk Yaltırık'ı burada ara", "Mehmet Berk Yaltırık"),
+            ("oyun koltuğu bu sitede arat", "oyun koltuğu"),
+            ("search for desk lamps here", "desk lamps"),
+            ("search here for desk lamps", "desk lamps"),
+            ("search desk lamps on this site", "desk lamps"),
+        ] {
+            assert_eq!(interpret(said), search(words), "{said}");
+        }
+        // Calling someone or searching the web is not for the box on this page.
+        for other in ["annemi ara", "burada ara", "search for lamps", "ara"] {
+            assert!(
+                !matches!(interpret(other), Some(Intent::Search(_))),
+                "{other}"
+            );
+        }
+        let fields =
+            |list: &[&str]| search_box(&list.iter().map(|&s| s.into()).collect::<Vec<_>>());
+        assert_eq!(
+            fields(&["E-posta", "Ürün, kategori veya marka ara"]),
+            Some(1)
+        );
+        assert_eq!(fields(&["", " searchbox"]), Some(1));
+        assert_eq!(fields(&[""]), Some(0));
+        assert_eq!(fields(&["E-posta"]), None);
+        assert_eq!(fields(&["", ""]), None);
+
+        let c = [
+            json!({"kind":"button","label":"Sepetim"}),
+            json!({"kind":"edit","label":"Ürün ara"}),
+        ];
+        let said = "bana mehmet berk yaltırıkın kitaplarını göster";
+        let ask = |id: u32, text: &str| {
+            choice(&json!({"do":"search","id":id,"text":text}), said, &c, None)
+        };
+        for (id, found) in [(2, Some(1)), (1, None), (0, None)] {
+            assert_eq!(
+                ask(id, "Mehmet Berk Yaltırık kitapları"),
+                Ok(Choice::Act(
+                    search("Mehmet Berk Yaltırık kitapları").unwrap(),
+                    found
+                ))
+            );
+        }
+        assert_eq!(ask(2, "kredi kartı"), Err("unsaid"));
+        assert_eq!(
+            step(
+                &json!({"do":"search","id":2,"text":"kredi kartı"}),
+                said,
+                &c,
+                None
+            ),
+            Ok(Move::Act(search("kredi kartı").unwrap(), Some(1), true))
+        );
+        let rated = |label: &str, app: &str| risk(&search("x").unwrap(), label, app, "");
+        assert_eq!(rated("Ürün ara", "chrome.exe"), Risk::Medium);
+        assert_eq!(rated("Ara", "powershell.exe"), Risk::Critical);
+        assert_eq!(rated("Hesabı sil", "chrome.exe"), Risk::Critical);
+    }
+    #[test]
     fn a_model_cannot_invent_targets_or_text() {
         let c = [
             json!({"kind":"edit","label":"Name"}),
@@ -1888,6 +2129,47 @@ mod tests {
         for s in ["Sign in", "Sepete ekle", "Download", "Üye ol", "Öde", "a"] {
             assert!(!followable(s), "{s}");
         }
+    }
+    #[test]
+    fn answers_in_a_slightly_different_form_still_work() {
+        let sight = crate::control::sight::tests::sample();
+        let controls = [
+            json!({"id":1,"kind":"button","label":"Billing"}),
+            json!({"id":2,"kind":"button","label":"Last 30 days"}),
+        ];
+        let ask = |v: Value, sight| choice(&v, "7 günlük kullanımımı göster", &controls, sight);
+        // Seen in the picture, but not in the list of controls.
+        let menu = json!({"do":"press","id":0,"text":"Last 7 days","x":600,"y":300,"harm":"none"});
+        let Ok(Choice::Act(Intent::Point(p), None)) = ask(menu.clone(), Some(&sight)) else {
+            panic!()
+        };
+        assert_eq!((p.touch, p.label.as_str()), (Touch::Click, "Last 7 days"));
+        assert_eq!(ask(menu, None), Err("notfound"));
+        // The name of a listed one is enough.
+        assert_eq!(
+            ask(json!({"do":"press","text":"Last 30 days"}), None),
+            Ok(Choice::Act(Intent::Press("Last 30 days".into()), Some(1)))
+        );
+        assert_eq!(
+            ask(
+                json!({"do":"click","id":"1","text":"","x":0,"y":0}),
+                Some(&sight)
+            ),
+            Ok(Choice::Act(Intent::Press("Billing".into()), Some(0)))
+        );
+        // Without a word about harm the person decides.
+        let Ok(Choice::Act(i, _)) = ask(
+            json!({"do":"click","text":"Menu","x":600.4,"y":"300"}),
+            Some(&sight),
+        ) else {
+            panic!()
+        };
+        assert_eq!(risk(&i, "Menu", "a.exe", ""), Risk::High);
+        assert_eq!(ask(json!("press"), None), Err("invalid"));
+        assert_eq!(
+            ask(json!({"do":"press","id":9,"text":""}), None),
+            Err("notfound")
+        );
     }
     #[test]
     fn places_and_keys_need_a_picture_and_keep_their_rules() {
