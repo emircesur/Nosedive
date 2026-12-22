@@ -65,6 +65,7 @@ Then talk or type. One sentence is one action. The desktop itself and password m
 | "task: make the title bold and save" | Works through [several steps](#tasks) |
 | "where is Export?" | Rings the button without pressing it |
 | "what does this button do?" | Looks up the button under your pointer, closes the tab and tells you. Or name it: "what does the razor tool do?" |
+| "press Ctrl+S" | With a model: presses keys. Games and editors often need this |
 | "cancel" | Drops the waiting action and keeps listening |
 | "stop" | Ends everything, including the microphone |
 
@@ -79,7 +80,7 @@ Turkish works the same way: "aşağı in", "Ara'ya bas", "Arama alanına Elif ya
 | High | Labels such as send, sign in or close. Text typed into a terminal. Enter in chat and mail apps | Asks |
 | Delete and pay | Labels such as delete, remove, buy, order or pay. Card fields. Enter in a terminal. "Yes", "OK" or Enter when the window title or the text next to the button is about deleting or paying | **Always asks. No setting changes this** |
 
-The level comes from the name of the real control, never from what a model says about it. A web page can still send a form on Enter or behind a harmless label. A page that hides what a button does can get past these words, so watch the strip. Change the first three levels under **Approval settings**, or give one app its own rule under **Approval per app**. A countdown pauses while you speak. A new sentence replaces the waiting action. 
+The level comes from the name of the real control. What a model says about it can only raise the level, never lower it. A web page can still send a form on Enter or behind a harmless label. A page that hides what a button does can get past these words, so watch the strip. Change the first three levels under **Approval settings**, or give one app its own rule under **Approval per app**. A countdown pauses while you speak. A new sentence replaces the waiting action. 
 
 ### Approve by voice
 
@@ -91,17 +92,27 @@ By default, moving the mouse or pressing a key drops an action that is counting 
 
 ### Tasks
 
-Say what you want done instead of each step: "make the title bold and save the file". With a local Ollama model, Nosedive looks at the window, does one step, looks again and goes on, for up to 30 steps or 15 minutes. Start with "task:" to skip the guess whether one step is enough.
+Say what you want done instead of each step: "make the title bold and save the file". With a [connected model](connections.md), Nosedive looks at the window, does one step, looks again and goes on, for up to 15 minutes and 30 steps, or 60 when it works from pictures. Start with "task:" to skip the guess whether one step is enough.
 
 Keep talking while it works. "No, the other one", "undo that" or "also add a date" changes the plan without starting over. It may ask you a question. "Cancel" ends the task and moving the mouse during a countdown takes over.
 
 Every step follows your approval settings. Text the model wrote by itself is treated like sending and asks by default. Deleting and paying always ask.
 
-It works with the names that apps give their controls, not with pictures of the screen. Games, drawing areas and some editors have no such names, so tasks do not work there. Speed and quality depend on your model. Small ones lose track of long tasks.
+Speed, quality and cost depend on your model. Small ones lose track of long tasks.
+
+### Looking at the screen
+
+Nosedive reads the names that apps give their controls. Many editors, drawing areas and games have none. If your model takes pictures, it also gets one of the window in front for each step or free sentence, and can click, double-click, right-click, drag and press keys at places it sees. The strip says **Sees the screen** or **No screen view**. All Claude models take pictures. For ChatGPT, DeepSeek, MiMo and Ollama it depends on the model you pick.
+
+- Only the window you work in is captured. Programs in front of it and password fields are painted gray, and those places cannot be clicked. Everything else in that window is visible to the model, including messages and names. So are overlays that let the mouse through, such as a performance counter.
+- Pictures stay in memory. A cloud model's service receives them under its own terms. Turn off **Look at the screen** under **Approval settings** to work with names only.
+- Before each click the app looks again. If that place changed, it stops and tells you.
+- If the place has a readable name, the approval level uses that name and the model's description. In games and drawing areas only the description is left, so a model that misreads a Delete button can get past the rule that always asks. Set such an app to ask every time under **Approval per app** when a mistake would hurt.
+- Each step takes as long as the model needs to answer. Turn-based games may work, fast ones will not. Some full-screen games and protected videos give no picture.
 
 ### Ask about a button
 
-While you work in an app, hold the pointer over a button and ask "what does this button do?". Nosedive reads the button's name, searches for it together with the app's name, reads a few pages with your Ollama model, closes the tab it opened and answers. The window title is never searched, since it can contain a file name. Some editors draw buttons without readable names. Say the name instead: "what does the razor tool do?". Without a model, the search results stay open for you to read.
+While you work in an app, hold the pointer over a button and ask "what does this button do?". Nosedive reads the button's name, searches for it together with the app's name, reads a few pages with your model, closes the tab it opened and answers. The window title is never searched, since it can contain a file name. Some editors draw buttons without readable names. A model that takes pictures then recognizes the icon. Otherwise say the name: "what does the razor tool do?". Without a model, the search results stay open for you to read.
 
 ### Hey Nose
 
@@ -113,11 +124,11 @@ Under **Saved commands**, choose a name and write one command per line, up to te
 
 ### Web research
 
-Research opens a search in your default browser. A selected Ollama model reads the page text and can only open links listed on the page, read on, go back or finish, for at most 14 steps or about six minutes. Links that sign in, buy, download or delete are skipped. While you use that browser window it waits. Pages can be wrong or try to mislead the model, so check the sources. Without a model it only opens the search. Say "save to notes" to keep an answer, or turn on saving for every answer. Existing files are never overwritten.
+Research opens a search in your default browser. Your model reads the page text and can only open links listed on the page, read on, go back or finish, for at most 14 steps or about six minutes. Links that sign in, buy, download or delete are skipped. While you use that browser window it waits. Pages can be wrong or try to mislead the model, so check the sources. Without a model it only opens the search. Say "save to notes" to keep an answer, or turn on saving for every answer. Existing files are never overwritten.
 
 ### Free speech
 
-Clear commands work with local rules. For anything else, the selected Ollama model sees your sentence, the last few turns, the app name and the names of up to 60 visible controls. It can pick one action or answer you. It can only type words that you said. Password fields and password managers are refused.
+Clear commands work with local rules. For anything else, the model you connected gets your sentence, the last few turns, the app name, the names of up to 60 visible controls and, if it takes pictures, [one of the window](#looking-at-the-screen). It can pick one action or answer you. It can only type words that you said. Password fields and password managers are refused.
 
 ## Dock at the top of the screen
 
@@ -129,7 +140,7 @@ Collapse the strip to free more space. It covers the top center of the display, 
 
 ## Reviewed tasks
 
-[The Nose task flow](nose.md) adds a separate window-scoped loop. The user starts it manually. Local rules or a selected local model may propose one operation at a time. The app checks each proposal, requests approval and observes the new control tree. No model result can grant permission.
+[The Nose task flow](nose.md) adds a separate window-scoped loop. The user starts it manually. Local rules or a selected model may propose one operation at a time. The app checks each proposal, requests approval and observes the new control tree. No model result can grant permission.
 
 Use `>` between actions and `|` to request a new window selection. A terminal `check Continue` waits for a unique matching button in the selected window on two observations separated by 140 ms. This reads the accessible button name. It cannot prove that a file was saved, confirm a field's contents or inspect a picture of a button. Verify consequential results yourself.
 

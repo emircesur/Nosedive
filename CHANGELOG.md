@@ -7,7 +7,9 @@ Talk to your computer and watch it happen. Windows x64, unsigned preview.
 ### New
 
 - **Live mode.** Start it on the whole computer or in one window, then say or type things like "scroll down", "press Search", "type Elif" or "open Notepad". English and Turkish. The strip shows what was heard, what comes next and what was done.
-- **Tasks.** Say a goal such as "make the title bold and save". With a local model it works step by step and you can keep talking to change course.
+- **Tasks.** Say a goal such as "make the title bold and save". It works step by step and you can keep talking to change course.
+- **Your model, everywhere.** Live mode, tasks, research, local calls and phone chat use the model you connected: ChatGPT, Claude, DeepSeek, MiMo or Ollama.
+- **It looks at the screen.** With a model that takes pictures it sees the window and can click, double-click, right-click, drag and press keys where buttons have no names. Other programs and password fields are left out of the picture. You can turn this off.
 - **You choose how it asks.** Scrolling and tab changes run at once. Pressing, typing and opening count down for two seconds. Sending and signing in ask. Each level can be changed, also per app. Deleting and paying always ask, and no setting turns that off.
 - **Your hands win.** Moving the mouse or pressing a key drops a waiting action. Turn on "Work together" to keep using the computer while it works.
 - **Show me.** "Where is Export?" rings the button.
@@ -17,7 +19,7 @@ Talk to your computer and watch it happen. Windows x64, unsigned preview.
 - **Hey Nose.** Optional wake phrase that starts live mode in the window in front. Local speech recognition only.
 - **Saved commands.** Give a list of steps a name and run it with "run morning routine".
 - **Undo.** Say "undo" to reverse the last action where that is possible.
-- **Web research.** Give it a topic. With a local model it opens links in your browser, reads them and answers with sources, without asking at every step. It never signs in, buys, downloads or types on pages. Say "save to notes" to keep the answer as a text file.
+- **Web research.** Give it a topic. With a model it opens links in your browser, reads them and answers with sources, without asking at every step. It never signs in, buys, downloads or types on pages. Say "save to notes" to keep the answer as a text file.
 - **Stop from anywhere.** Double Escape works in every window while Nosedive is active and ends the task, microphone, speech and reply together. So does saying "stop" or "dur" in live mode and local calls.
 - **Talk key.** Hold Ctrl+Space, Ctrl+Alt+Space or F9 in any window while the microphone is allowed.
 - **Interrupt it.** Start talking and a local voice reply stops.
@@ -26,7 +28,7 @@ Talk to your computer and watch it happen. Windows x64, unsigned preview.
 
 ### Before you start
 
-Live mode can press and type without a click from you. Try it on an empty document first, and read the [risk notice](https://github.com/emircesur/Nosedive/blob/main/DISCLAIMER.md). Speech needs a local Whisper server or an OpenAI key. Free speech and research answers need a model in Ollama. This build has no installer or code signature, so Windows SmartScreen may warn. Compare the ZIP with the `.sha256` file, extract the whole folder and run `nosedive-desktop.exe`. WebView2 is required.
+Live mode can press and type without a click from you. Try it on an empty document first, and read the [risk notice](https://github.com/emircesur/Nosedive/blob/main/DISCLAIMER.md). Speech needs a local Whisper server or an OpenAI key. Free speech, tasks and research answers need a connected model. A cloud model receives your sentences, control names, page text and window pictures, and each step may cost money. This build has no installer or code signature, so Windows SmartScreen may warn. Compare the ZIP with the `.sha256` file, extract the whole folder and run `nosedive-desktop.exe`. WebView2 is required.
 
 ## 0.2.0
 

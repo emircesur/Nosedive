@@ -70,7 +70,7 @@ fn local(goal: &str, scene: &Value) -> Result<Option<Value>> {
     }
     rank(step, controls)
 }
-pub(super) fn next(route: &str, goal: &str, scene: Value) -> Result<Value> {
+pub(super) fn next(route: &str, brain: Option<&Brain>, goal: &str, scene: Value) -> Result<Value> {
     if route == "rules" || route.starts_with("auto:") {
         // Natural-language tasks need the complete history on subsequent rounds.
         if goal.contains('>') || scene["submitted"] == json!([]) || route == "rules" {
@@ -91,21 +91,23 @@ pub(super) fn next(route: &str, goal: &str, scene: Value) -> Result<Value> {
             return Ok(json!({"id":0,"text":""}));
         }
     }
-    let model = route.strip_prefix("auto:").unwrap_or(route);
-    crate::ollama::next(model, goal, scene)
+    brain.ok_or("nomodel")?.next(goal, scene)
 }
 #[test]
 fn local_steps_and_ambiguity() {
     let mut scene = json!({"controls":[{"id":1,"kind":"edit"},{"id":2,"kind":"button","label":"İleri"}],"submitted":[]});
     let goal = "yaz Elif > bas İleri";
-    assert_eq!(next("rules", goal, scene.clone()).unwrap()["text"], "Elif");
+    assert_eq!(
+        next("rules", None, goal, scene.clone()).unwrap()["text"],
+        "Elif"
+    );
     scene["submitted"] = json!([{}]);
-    assert_eq!(next("rules", goal, scene.clone()).unwrap()["id"], 2);
+    assert_eq!(next("rules", None, goal, scene.clone()).unwrap()["id"], 2);
     scene["controls"]
         .as_array_mut()
         .unwrap()
         .push(json!({"kind":"button","label":"İleri","id":3}));
-    assert_eq!(next("rules", goal, scene.clone()), Err("ambiguous"));
+    assert_eq!(next("rules", None, goal, scene.clone()), Err("ambiguous"));
     scene["submitted"] = json!([{}, {}]);
-    assert_eq!(next("rules", goal, scene).unwrap()["id"], 0);
+    assert_eq!(next("rules", None, goal, scene).unwrap()["id"], 0);
 }

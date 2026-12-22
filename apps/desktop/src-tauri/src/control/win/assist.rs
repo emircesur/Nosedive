@@ -187,7 +187,7 @@ pub(super) fn run(
         let scene = describe(&controls);
         let observation = json!({"controls":scene,"submitted":history});
         let answer = if expected.is_some() {
-            super::decision::next("rules", goal, observation)?
+            super::decision::next("rules", None, goal, observation)?
         } else {
             propose(observation)?
         };

@@ -23,6 +23,10 @@
   color: var(--ink);
   font-size: 12.5px;
 }
+.chip svg {
+  margin-right: 5px;
+  vertical-align: -2px;
+}
 .flow details {
   border-top: 1px solid var(--hair, #0f3b2c1f);
   padding-top: 8px;

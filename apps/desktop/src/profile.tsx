@@ -1,3 +1,4 @@
+import type { Mind } from "./mind.ts";
 import { styleFor, names, template } from "./characters";
 import { useState, useEffect, useRef, type RefObject } from "react";
 import { bytes as size } from "./store.ts";
@@ -225,10 +226,12 @@ export function Editor({
 export function Decisions({
   role,
   tr,
+  mind,
   close,
 }: {
   role: Role;
   tr: boolean;
+  mind: Mind | null;
   close: () => void;
 }) {
   const [list, set] = useState<string[]>([]),
@@ -268,6 +271,18 @@ export function Decisions({
         }}
       >
         <option value="rules">{tr ? "Yerel kurallar" : "Local rules"}</option>
+        {(mind || route.endsWith("connected")) && (
+          <>
+            <option value="auto:connected">
+              {tr ? "Kurallar + sohbet modelim" : "Rules + my chat model"}
+              {mind ? " · " + mind.model : ""}
+            </option>
+            <option value="connected">
+              {tr ? "Sohbet modelim" : "My chat model"}
+              {mind ? " · " + mind.model : ""}
+            </option>
+          </>
+        )}
         {list.map((n) => (
           <option key={"auto:" + n} value={"auto:" + n}>
             {tr ? "Kurallar" : "Rules"} + {n}
@@ -291,8 +306,8 @@ export function Decisions({
       )}
       <p>
         {tr
-          ? "Kurallarda adımları > ile ayır. Model seçersen yalnızca yerel Ollama’ya hedef bilgisi gider."
-          : "Use > between rule steps. If a model is selected, control metadata goes to local Ollama only."}
+          ? "Kurallarda adımları > ile ayır. Model seçersen görevin ve düğme adları o modele gider. Bulut modelinde ücret doğabilir."
+          : "Use > between rule steps. With a model, your task and control names go to that model. A cloud model may cost money."}
       </p>
       <code>{tr ? "yaz Elif > bas Ara" : "type Elif > press Search"}</code>
       <p>

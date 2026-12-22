@@ -1,4 +1,6 @@
-//! Optional USB companion. Loopback only, one time code, preview grammar and opt-in local chat.
+//! Optional USB companion. Loopback only, one time code, preview grammar and opt-in chat with
+//! the model chosen on this computer.
+use crate::{brain::Brain, chat::Account, providers::Keys};
 use nosedive_brain::{FIXTURE, Session};
 use nosedive_core::instant::InstantCommands;
 use nosedive_safety::Mode;
@@ -18,7 +20,7 @@ struct Pair {
     token: Option<String>,
     until: Instant,
     tries: u8,
-    model: Option<String>,
+    brain: Option<Brain>,
 }
 impl Pair {
     fn new() -> Self {
@@ -28,22 +30,22 @@ impl Pair {
             token: None,
             until: Instant::now() + Duration::from_secs(120),
             tries: 5,
-            model: None,
+            brain: None,
         }
     }
     fn alive(&self) -> bool {
         self.tries > 0 && Instant::now() < self.until
     }
-    fn chat(&self, msg: &Value) -> Option<(String, String, String)> {
+    fn chat(&self, msg: &Value) -> Option<(String, Brain, String)> {
         let token = self.token.as_ref()?;
-        let model = self.model.as_ref()?;
+        let brain = self.brain.as_ref()?;
         if !self.alive() || msg["token"].as_str() != Some(token.as_str()) || msg["mode"] != "chat" {
             return None;
         }
         let text = msg["text"]
             .as_str()
             .filter(|s| !s.trim().is_empty() && s.len() <= 3000)?;
-        Some((token.to_owned(), model.to_owned(), text.to_owned()))
+        Some((token.to_owned(), brain.clone(), text.to_owned()))
     }
     fn handle(&mut self, msg: Value) -> Value {
         let no = json!({"ok":false});
@@ -58,7 +60,7 @@ impl Pair {
             self.code.clear();
             self.token = Some(uuid::Uuid::new_v4().to_string());
             self.until = Instant::now() + Duration::from_secs(1200);
-            return json!({"ok":true,"token":self.token,"chat":self.model.is_some()});
+            return json!({"ok":true,"token":self.token,"chat":self.brain.is_some()});
         };
         if msg["token"].as_str() != Some(token.as_str()) {
             return no;
@@ -88,7 +90,7 @@ fn respond(socket: &mut std::net::TcpStream, value: &Value) {
     }
 }
 impl Bridge {
-    fn start(&self, model: Option<String>) -> Result<String, &'static str> {
+    fn start(&self, brain: Option<Brain>) -> Result<String, &'static str> {
         let mut state = self.0.lock().map_err(|_| "busy")?;
         if state.as_ref().is_some_and(Pair::alive) {
             return Err("busy");
@@ -96,7 +98,7 @@ impl Bridge {
         let listener = TcpListener::bind(ADDRESS).map_err(|_| "port")?;
         listener.set_nonblocking(true).map_err(|_| "port")?;
         let mut pair = Pair::new();
-        pair.model = model;
+        pair.brain = brain;
         let code = pair.code.clone();
         *state = Some(pair);
         let saved = self.0.clone();
@@ -135,9 +137,9 @@ impl Bridge {
                 };
                 let Ok(mut g) = saved.lock() else { break };
                 let Some(p) = g.as_mut() else { break };
-                if let Some((token, model, text)) = p.chat(&msg) {
+                if let Some((token, brain, text)) = p.chat(&msg) {
                     drop(g);
-                    let answer = crate::ollama::phone(&model, &text);
+                    let answer = brain.phone(&text);
                     let Ok(g) = saved.lock() else { break };
                     if !g
                         .as_ref()
@@ -165,9 +167,12 @@ impl Bridge {
 #[tauri::command]
 pub fn bridge_open(
     bridge: tauri::State<'_, Bridge>,
-    model: Option<String>,
+    keys: tauri::State<'_, Keys>,
+    account: tauri::State<'_, Account>,
+    provider: String,
+    model: String,
 ) -> Result<String, &'static str> {
-    bridge.start(model)
+    bridge.start(Brain::find(&provider, &model, &keys, &account)?)
 }
 #[tauri::command]
 pub fn bridge_code(bridge: tauri::State<'_, Bridge>) -> Option<String> {
@@ -214,7 +219,7 @@ fn single_pair_preview_only() {
     );
     let chat = json!({"token":token,"mode":"chat","text":"hello"});
     assert!(p.chat(&chat).is_none());
-    p.model = Some("test".to_owned());
+    p.brain = Some(Brain::Local("test".to_owned()));
     assert!(p.chat(&chat).is_some());
     assert!(
         p.chat(&json!({"mode":"chat","text":"hello","token":"wrong"}))
@@ -238,7 +243,7 @@ fn single_pair_preview_only() {
 fn usb_roundtrip() {
     let bridge = Bridge::default();
     let code = bridge
-        .start(std::env::var("NOSE_USB_TEST_MODEL").ok())
+        .start(std::env::var("NOSE_USB_TEST_MODEL").ok().map(Brain::Local))
         .unwrap();
     eprintln!("Temporary test code {code}");
     for _ in 0..1200 {

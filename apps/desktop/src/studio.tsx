@@ -32,6 +32,7 @@ import { Faces, Avatar } from "./wave";
 import { names, type Role } from "./characters";
 import { Habitat, motto } from "./habitat";
 import { CallPanel, type Sound } from "./voice";
+import type { Mind } from "./mind.ts";
 import { Decisions, Editor } from "./profile";
 
 export type Entry = {
@@ -116,6 +117,7 @@ type Props = {
   reduced: boolean;
   voice: boolean;
   localModel: string;
+  mind: Mind | null;
   profileEvents: Entry[];
   history: string[];
   draft: string;
@@ -140,6 +142,7 @@ export function Studio({
   reduced,
   voice,
   localModel,
+  mind,
   profileEvents,
   history,
   draft,
@@ -189,7 +192,9 @@ export function Studio({
       ? t
         ? "Yerel kurallar"
         : "Local rules"
-      : route.replace(/^auto:/, t ? "Kurallar + " : "Rules + ");
+      : route
+          .replace(/^auto:/, t ? "Kurallar + " : "Rules + ")
+          .replace(/connected$/, mind?.model ?? "?");
   const empty = !history.length && !pending && state !== "error";
   const log = profileEvents.filter((e) => e.role === role).slice(0, 5);
   const saved = recipeList(localStorage["recipes-" + role]);
@@ -585,7 +590,7 @@ export function Studio({
           ) : sheet === "manage" ? (
             <ManageBot role={role} tr={t} close={close} removed={removed} />
           ) : sheet === "decide" ? (
-            <Decisions role={role} tr={t} close={close} />
+            <Decisions role={role} tr={t} mind={mind} close={close} />
           ) : sheet === "model" ? (
             <div className="inspector">
               <h2>{t ? "Sohbet modeli" : "Chat model"}</h2>
@@ -611,8 +616,8 @@ export function Studio({
               <CallPanel
                 audio={audio}
                 reduced={reduced}
-                localModel={localModel}
-                ollama={() => go(3, 4)}
+                mind={mind}
+                connect={openModel}
                 settings={voiceSetup}
                 voice={voice}
                 halt={halt}

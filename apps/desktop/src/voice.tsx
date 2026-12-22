@@ -2,6 +2,7 @@ import { template } from "./characters";
 import { Avatar } from "./wave";
 import { gemini, localLoop } from "./conversation";
 import { clock } from "./listen.ts";
+import { onDevice, type Mind } from "./mind.ts";
 import { useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { measure, Orb, type Level, type Role, roles } from "./wave";
@@ -258,7 +259,7 @@ export function useSound(lang: string) {
     speaking(true);
     try {
       const chars = Array.from(line.trim());
-      for (let i = 0; i < chars.length && !task.signal.aborted;) {
+      for (let i = 0; i < chars.length && !task.signal.aborted; ) {
         let chunk = chars.slice(i, i + 980).join("");
         if (i + 980 < chars.length && chunk.lastIndexOf(" ") > 650)
           chunk = chunk.slice(0, chunk.lastIndexOf(" ") + 1);
@@ -280,7 +281,7 @@ export function useSound(lang: string) {
       }
     }
   }
-  async function start(model: string, google: string, halt: () => void) {
+  async function start(mind: Mind | null, google: string, halt: () => void) {
     if (call) {
       stop();
       return;
@@ -303,10 +304,10 @@ export function useSound(lang: string) {
     try {
       const stream = { signal: task.signal, level, role, lang, state };
       if (cfg.call === "local") {
-        if (!model || cfg.engine === "reader") throw Error("local");
+        if (!mind || cfg.engine === "reader") throw Error("local");
         await localLoop(
           stream,
-          model,
+          mind,
           (text, signal) =>
             play(
               AbortSignal.any([task.signal, signal]),
@@ -342,8 +343,8 @@ export function useSound(lang: string) {
         fail(
           cfg.call === "local"
             ? tr
-              ? "Mikrofonu, Whisper, Ollama ve yerel sesi kontrol et."
-              : "Check the microphone, Whisper, Ollama and local speech."
+              ? "Mikrofonu, Whisper, modeli ve yerel sesi kontrol et."
+              : "Check the microphone, Whisper, the model and local speech."
             : tr
               ? "Ses oturumu kapandı. Mikrofonu ve API erişimini kontrol et."
               : "Voice session ended. Check microphone and API access.",
@@ -592,8 +593,8 @@ function Elapsed({ since, limit }: { since: number; limit: number }) {
 }
 export function CallPanel({
   reduced,
-  ollama,
-  localModel,
+  connect,
+  mind,
   audio,
   settings,
   voice,
@@ -601,8 +602,8 @@ export function CallPanel({
 }: {
   halt: () => void;
   reduced: boolean;
-  ollama: () => void;
-  localModel: string;
+  connect: () => void;
+  mind: Mind | null;
   audio: Sound;
   settings: () => void;
   voice: boolean;
@@ -614,7 +615,7 @@ export function CallPanel({
   const ready =
     voice &&
     (local
-      ? !!localModel && cfg.engine !== "reader"
+      ? !!mind && cfg.engine !== "reader"
       : gem
         ? !!google.trim()
         : connected);
@@ -667,7 +668,7 @@ export function CallPanel({
               }
             >
               <option value="local">
-                {tr ? "Yerel · Anahtarsız" : "Local · No API key"}
+                {tr ? "Whisper + seçili model" : "Whisper + chosen model"}
               </option>
               <option value="gemini">Gemini Live 1</option>
               <option value="live">OpenAI · gpt-live-1.2</option>
@@ -691,16 +692,26 @@ export function CallPanel({
           <p>
             {local
               ? tr
-                ? !localModel
-                  ? "Önce bir Ollama modeli seç. Whisper sesini bu bilgisayarda yazıya çevirir."
+                ? !mind
+                  ? "Önce bir model seç. Whisper sesini bu bilgisayarda yazıya çevirir."
                   : cfg.engine === "reader"
                     ? "Ses ayarlarından Windows veya Kokoro seç."
                     : "Whisper · " +
-                      localModel +
+                      mind.name +
+                      " · " +
+                      mind.model +
                       " · " +
                       (cfg.engine === "windows" ? "Windows" : "Kokoro") +
-                      " · Sırayla konuşuruz."
-                : "Select Ollama, local Whisper and local speech. We take turns."
+                      " · Sırayla konuşuruz." +
+                      (onDevice(mind)
+                        ? ""
+                        : " Konuşman yazıya çevrilip bu servise gider, ücreti olabilir.")
+                : "Whisper writes down what you say, the chosen model answers, local speech reads it. We take turns." +
+                  (mind && !onDevice(mind)
+                    ? " Your words go to " +
+                      mind.name +
+                      " as text and may cost money."
+                    : "")
               : gem
                 ? tr
                   ? "Mikrofon sesi Google’a gönderilir. API ücreti doğabilir."
@@ -740,17 +751,17 @@ export function CallPanel({
             className="primary"
             onClick={
               ready
-                ? () => start(localModel, google.trim(), halt)
-                : local && !localModel
-                  ? ollama
+                ? () => start(mind, google.trim(), halt)
+                : local && !mind
+                  ? connect
                   : settings
             }
           >
             <Mic size={18} />
-            {local && !localModel
+            {local && !mind
               ? tr
-                ? "Ollama modeli seç"
-                : "Select Ollama model"
+                ? "Model seç"
+                : "Choose a model"
               : ready
                 ? tr
                   ? "Canlı konuşmayı başlat"

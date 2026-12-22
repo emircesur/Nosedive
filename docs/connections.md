@@ -6,6 +6,8 @@ Read the [risk notice](../DISCLAIMER.md) first. Use an account you control and c
 
 Open **Connections** in the title bar. Choose an account or enter one API key. A key replaces the previous API key in memory. The format check is local. The first submitted request tests actual access. **Forget key** clears it. Cloud text chat can include up to four recent messages for the selected character, route and model. The composer is cleared when crossing between local and cloud modes. The selected service and model appear on the command bar.
 
+Live mode, tasks, research, local calls and phone chat use the same choice. In live mode the service receives what you say, control names, the text of researched pages and, for models that take pictures, [the window in front](windows-control.md#looking-at-the-screen). Every step is one request, so a long task costs more than a chat message. If the service refuses or fails, Nosedive says so and does not switch to another one.
+
 | Choice | How to connect | Where requests go |
 |---|---|---|
 | ChatGPT | Continue in the system browser with an eligible account. Select a model from the returned list. | [Open-source client sign-in](https://developers.openai.com/siwc/token-sharing-open-source/sign-in) and the [Responses API](https://developers.openai.com/siwc/token-sharing-open-source/models-and-inference) |

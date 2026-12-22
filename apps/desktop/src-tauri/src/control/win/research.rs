@@ -1,4 +1,4 @@
-//! Reads the web in the person's own browser. A local model may only follow links that
+//! Reads the web in the person's own browser. The model may only follow links that
 //! are listed on the page, read on, go back or finish. It never types, signs in or buys.
 use super::{
     flow::{Item, Worker, clean, inside, press, title},
@@ -18,7 +18,7 @@ struct Page {
 }
 
 impl Worker<'_> {
-    /// The visible tab. Page text goes to the selected local model only.
+    /// The visible tab. Page text goes to the selected model only.
     fn page(&self) -> Result<Page> {
         let place = self.here()?;
         // SAFETY: references stay in this apartment. Only the page itself is read here,
@@ -140,12 +140,12 @@ impl Worker<'_> {
         })? {
             return Err("browser");
         }
-        let Some(model) = self.model.clone() else {
+        let Some(brain) = self.brain.clone() else {
             // Without a model the results are open and the person reads them.
             return Ok(Vec::new());
         };
         self.session.reading(true)?;
-        let result = self.read_on(turn, topic, &model);
+        let result = self.read_on(turn, topic, &brain);
         self.session.reading(false)?;
         let (text, sources, visited) = result?;
         (self.progress)(json!({"state":"answer","text":text,"sources":sources}))?;
@@ -168,7 +168,7 @@ impl Worker<'_> {
         &self,
         turn: u64,
         topic: &str,
-        model: &str,
+        brain: &Brain,
     ) -> Result<(String, Vec<Value>, Vec<String>)> {
         let start = Instant::now();
         let mut page = self.loaded(turn, "")?;
@@ -197,7 +197,7 @@ impl Worker<'_> {
                 .map(|(i, l)| json!({"id":i+1,"name":l.label}))
                 .collect();
             let data = json!({"topic":topic,"notes":notes,"already_opened":opened,"page":{"title":page.title,"text":text,"has_more":more},"links":links,"pages_left":STEPS-step});
-            let answer = crate::ollama::read_web(model, data, last, &|| self.session.current(turn));
+            let answer = brain.read_web(data, last, &|| self.session.current(turn));
             let (next, note) = match answer.and_then(|a| spoken::reading(&a, page.links.len())) {
                 Ok(step) => step,
                 // Small models sometimes break the form. Ask again, but not forever.

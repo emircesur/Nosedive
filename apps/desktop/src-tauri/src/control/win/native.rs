@@ -290,7 +290,12 @@ fn changing_window() {
                     "Continue"
                 }
             );
-            decision::next("rules", "press Nosedive test button > type apple", scene)
+            decision::next(
+                "rules",
+                None,
+                "press Nosedive test button > type apple",
+                scene,
+            )
         },
     );
     crate::indicator::set(false);
@@ -407,6 +412,22 @@ fn record_dive() {
 /// Live mode against the same disposable form. Consent, typing and pressing are real,
 /// and the typed text goes through the real keyboard input of the test desktop.
 fn live(ui: &Fixture, policy: &Value, sentences: &[&str]) -> Vec<Value> {
+    let steps = vec![
+        json!({"do":"press","id":99,"text":""}),
+        json!({"do":"open","id":0,"text":""}),
+        json!({"do":"type","id":0,"text":"Kendi metnim"}),
+        json!({"do":"finish","id":0,"text":"Bitti"}),
+    ];
+    planned(ui, policy, sentences, steps, false)
+}
+/// `steps` stand in for the model's answers.
+fn planned(
+    ui: &Fixture,
+    policy: &Value,
+    sentences: &[&str],
+    steps: Vec<Value>,
+    eyes: bool,
+) -> Vec<Value> {
     use crate::control::{session::Session, spoken::Policy};
     let apartment = Apartment::open().unwrap();
     let client = apartment.client().unwrap();
@@ -436,15 +457,7 @@ fn live(ui: &Fixture, policy: &Value, sentences: &[&str]) -> Vec<Value> {
     if !policy.everywhere {
         worker.attach(place).unwrap();
     }
-    flow::test_script(
-        &worker,
-        vec![
-            json!({"do":"press","id":99,"text":""}),
-            json!({"do":"open","id":0,"text":""}),
-            json!({"do":"type","id":0,"text":"Kendi metnim"}),
-            json!({"do":"finish","id":0,"text":"Bitti"}),
-        ],
-    );
+    flow::test_script(&mut worker, steps, eyes);
     for sentence in sentences {
         session.say(sentence, false, true).unwrap();
         flow::test_turn(&mut worker);
@@ -453,7 +466,7 @@ fn live(ui: &Fixture, policy: &Value, sentences: &[&str]) -> Vec<Value> {
     log.into_inner().unwrap()
 }
 fn rules(medium: &str) -> Value {
-    json!({"low":"now","medium":medium,"high":"ask","research":"now","seconds":1,"engine":"duckduckgo","together":false,"everywhere":false,"voice":true,"notes":false,"apps":[]})
+    json!({"low":"now","medium":medium,"high":"ask","research":"now","seconds":1,"engine":"duckduckgo","together":false,"everywhere":false,"voice":true,"notes":false,"look":true,"apps":[]})
 }
 fn last(log: &[Value]) -> (&str, &str) {
     let e = log.last().unwrap();
@@ -580,6 +593,72 @@ fn live_session() {
     assert_eq!(last(&log), ("done", ""), "{log:?}");
     thread::sleep(Duration::from_millis(150));
     assert_ne!(edit_value(&ui), typed);
+}
+
+/// The model's positions refer to a picture of the form. Real pixels, real clicks.
+#[test]
+#[ignore = "Takes a picture of a disposable form and clicks it with the real mouse."]
+fn working_from_a_picture() {
+    let ui = fixture();
+    let corner = {
+        let mut r = windows_sys::Win32::Foundation::RECT::default();
+        // SAFETY: reads the fixture's place.
+        assert_ne!(unsafe { GetWindowRect(ui.owner, &mut r) }, 0);
+        (r.left, r.top)
+    };
+    // The form is smaller than the largest picture, so one unit is one pixel.
+    let at = |what: &str, hwnd: HWND, text: &str, harm: &str| {
+        let p = center(hwnd);
+        json!({"do":what,"id":0,"text":text,"x":p.x-corner.0,"y":p.y-corner.1,"to_x":0,"to_y":0,"harm":harm})
+    };
+    let key = |text: &str| json!({"do":"key","id":0,"text":text,"x":0,"y":0,"to_x":0,"to_y":0,"harm":"none"});
+    let end = json!({"do":"finish","id":0,"text":"Bitti"});
+    let log = planned(
+        &ui,
+        &rules("now"),
+        &["görev: resme bakarak düğmeye bas"],
+        vec![
+            // The password field is blank in the picture and cannot be chosen.
+            at("click", ui.password, "alan", "none"),
+            at("click", ui.edit, "metin alanı", "none"),
+            key("end"),
+            key("q"),
+            at("click", ui.button, "Test", "none"),
+            end.clone(),
+        ],
+        true,
+    );
+    assert_eq!(last(&log), ("done", ""), "{log:?}");
+    let clicks = log
+        .iter()
+        .filter(|e| e["action"] == "click" && e["state"] == "done")
+        .collect::<Vec<_>>();
+    assert_eq!(clicks.len(), 2, "{log:?}");
+    // The announced name is the real one.
+    assert_eq!(clicks[1]["label"], "Nosedive test button");
+    thread::sleep(Duration::from_millis(150));
+    assert_eq!(CLICKS.load(Ordering::SeqCst), 1);
+    assert_eq!(edit_value(&ui), "emptyq");
+
+    // The loosest rules still ask when the model or the real name says "delete".
+    let mut loose = rules("now");
+    loose["high"] = json!("now");
+    for (name, harm) in [(w!("Nesne"), "delete_or_pay"), (w!("Kaydı sil"), "none")] {
+        CLICKS.store(0, Ordering::SeqCst);
+        // SAFETY: changes only the fixture control.
+        unsafe { SetWindowTextW(ui.button, name) };
+        let log = planned(
+            &ui,
+            &loose,
+            &["görev: devam et"],
+            vec![at("click", ui.button, "Nesne", harm), end.clone()],
+            true,
+        );
+        let asked = log.iter().find(|e| e["state"] == "pending").unwrap();
+        assert_eq!(asked["risk"], "critical", "{log:?}");
+        thread::sleep(Duration::from_millis(150));
+        assert_eq!(CLICKS.load(Ordering::SeqCst), 1);
+    }
 }
 
 #[test]

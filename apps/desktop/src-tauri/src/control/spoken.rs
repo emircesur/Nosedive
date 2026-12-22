@@ -1,5 +1,6 @@
 //! Turns one spoken or typed sentence into one bounded action and decides how much
 //! consent it needs. Nothing here touches the desktop, so every rule runs in tests.
+use super::sight::Sight;
 use nosedive_core::command::validate;
 use serde_json::Value;
 use std::time::Duration;
@@ -84,6 +85,135 @@ impl Key {
     }
 }
 
+/// How a place in the picture is used.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Touch {
+    Click,
+    Double,
+    Right,
+    Drag,
+}
+impl Touch {
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Click => "click",
+            Self::Double => "double_click",
+            Self::Right => "right_click",
+            Self::Drag => "drag",
+        }
+    }
+}
+/// A place the model saw in the picture, in screen pixels.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Point {
+    pub touch: Touch,
+    pub at: (i32, i32),
+    pub to: (i32, i32),
+    /// The model's own words for it.
+    pub label: String,
+    /// The model may call an action riskier than its name suggests, never safer.
+    pub harm: Risk,
+}
+/// One key with modifiers, as the model asked for it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Combo {
+    pub ctrl: bool,
+    pub alt: bool,
+    pub shift: bool,
+    pub key: String,
+    pub harm: Risk,
+}
+impl Combo {
+    const NAMED: [&'static str; 26] = [
+        "space",
+        "escape",
+        "tab",
+        "backspace",
+        "delete",
+        "left",
+        "right",
+        "up",
+        "down",
+        "home",
+        "end",
+        "pageup",
+        "pagedown",
+        "f1",
+        "f2",
+        "f3",
+        "f4",
+        "f5",
+        "f6",
+        "f7",
+        "f8",
+        "f9",
+        "f10",
+        "f11",
+        "f12",
+        "insert",
+    ];
+    /// Enter has its own action with its own rules. The Windows key is left out.
+    fn read(text: &str, harm: Risk) -> Option<Self> {
+        let text = text.trim().to_ascii_lowercase();
+        let mut combo = Self {
+            ctrl: false,
+            alt: false,
+            shift: false,
+            key: String::new(),
+            harm,
+        };
+        for part in text.split('+').map(str::trim) {
+            if !combo.key.is_empty() {
+                return None;
+            }
+            match part {
+                "ctrl" | "control" => combo.ctrl = true,
+                "alt" => combo.alt = true,
+                "shift" => combo.shift = true,
+                "esc" => combo.key = "escape".into(),
+                "del" => combo.key = "delete".into(),
+                _ => {
+                    let single = part.len() == 1 && part.as_bytes()[0].is_ascii_alphanumeric();
+                    if !single && !Self::NAMED.contains(&part) {
+                        return None;
+                    }
+                    combo.key = part.into();
+                }
+            }
+        }
+        // Ctrl+Space is Nosedive's own talk key.
+        (!combo.key.is_empty() && !(combo.ctrl && combo.key == "space")).then_some(combo)
+    }
+    pub fn name(&self) -> String {
+        let mut name = String::new();
+        for (on, part) in [
+            (self.ctrl, "Ctrl+"),
+            (self.alt, "Alt+"),
+            (self.shift, "Shift+"),
+        ] {
+            if on {
+                name.push_str(part);
+            }
+        }
+        let mut letters = self.key.chars();
+        name.extend(letters.next().map(|c| c.to_ascii_uppercase()));
+        name.push_str(letters.as_str());
+        name
+    }
+    /// Common editing shortcuts that change nothing for good.
+    fn familiar(&self) -> bool {
+        match (self.ctrl, self.alt, self.key.as_str()) {
+            (false, false, key) => key != "delete" && key != "backspace" || !self.shift,
+            (true, false, key) => [
+                "a", "b", "c", "f", "i", "s", "t", "u", "v", "x", "y", "z", "left", "right", "up",
+                "down", "home", "end", "tab",
+            ]
+            .contains(&key),
+            _ => false,
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub enum Intent {
     /// Ends the session, the microphone and any reply.
@@ -100,7 +230,7 @@ pub enum Intent {
     Open(String),
     Switch(String),
     Research(String),
-    /// Several steps towards one goal, planned by the local model.
+    /// Several steps towards one goal, planned by the model.
     Task(String),
     /// Rings a control on screen without using it.
     Show(String),
@@ -111,6 +241,9 @@ pub enum Intent {
         name: Option<String>,
         english: bool,
     },
+    /// A place without a name of its own.
+    Point(Point),
+    Combo(Combo),
     /// Reverses the last action where that is possible.
     TakeBack,
     /// Saves the last answer as a text file.
@@ -212,7 +345,7 @@ fn unquoted(text: &str) -> &str {
         .trim()
 }
 
-/// Explicit phrases only. Anything else goes to the selected local model or is refused.
+/// Explicit phrases only. Anything else goes to the selected model or is refused.
 pub fn interpret(input: &str) -> Option<Intent> {
     let original = trimmed(input);
     if original.is_empty() || original.len() > MAX_TEXT || validate(original).is_err() {
@@ -623,7 +756,7 @@ pub fn matching<'a>(name: &str, labels: impl Iterator<Item = &'a str>) -> Result
     Err("notfound")
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Risk {
     /// Moves the view only.
     Low,
@@ -788,6 +921,31 @@ pub fn risk(intent: &Intent, label: &str, app: &str, around: &str) -> Risk {
         Intent::TakeBack | Intent::Note | Intent::Task(_) | Intent::Show(_) => Risk::Low,
         // Research only follows links and reads.
         Intent::Research(_) | Intent::Explain { .. } => Risk::Low,
+        Intent::Point(p) => {
+            let found = if irreversible(label) || (agrees(label) && irreversible(around)) {
+                Risk::Critical
+            } else if high || runs_commands(app) {
+                Risk::High
+            } else {
+                Risk::Medium
+            };
+            found.max(p.harm)
+        }
+        // Delete is irreversible by name. In a terminal, a key such as Ctrl+M runs a line.
+        Intent::Combo(c) => {
+            // Space presses whatever has the focus, which is what `label` names.
+            let presses = c.key == "space";
+            let bad = irreversible(label) || agrees(label) && irreversible(around);
+            let found =
+                if c.key == "delete" || (c.ctrl || c.alt) && runs_commands(app) || presses && bad {
+                    Risk::Critical
+                } else if !c.familiar() || runs_commands(app) || presses && high {
+                    Risk::High
+                } else {
+                    Risk::Medium
+                };
+            found.max(c.harm)
+        }
         Intent::Key(k) if k.harmless() && (browser(app) || !k.for_tabs()) => Risk::Low,
         Intent::Key(_) if enter && runs_commands(app) => Risk::Critical,
         Intent::Open(_) | Intent::Desktop(_) if runs(label) => Risk::High,
@@ -839,6 +997,8 @@ pub fn take_back(done: &Intent, kind: &str, label: &str, app: &str) -> Reverse {
             _ => Reverse::Nothing,
         },
         Intent::Type { .. } => undo(),
+        Intent::Point(p) if p.touch == Touch::Drag => undo(),
+        Intent::Combo(c) if c.ctrl || c.key == "delete" => undo(),
         Intent::Press(_) => match kind {
             "link" if browser(app) => key(Key::Back),
             "checkbox" => Reverse::Act(Intent::Press(label.to_owned())),
@@ -953,6 +1113,8 @@ pub struct Policy {
     pub voice: bool,
     /// Every research answer is also saved as a file.
     pub notes: bool,
+    /// The model may look at the window.
+    pub look: bool,
     /// Programs with their own rule for everything between low and critical.
     apps: Vec<(String, Gate)>,
 }
@@ -969,6 +1131,7 @@ impl Default for Policy {
             everywhere: false,
             voice: true,
             notes: false,
+            look: true,
             apps: Vec::new(),
         }
     }
@@ -1006,6 +1169,7 @@ impl Policy {
             everywhere: flag("everywhere")?,
             voice: flag("voice")?,
             notes: flag("notes")?,
+            look: flag("look")?,
             apps,
             engine: match raw["engine"].as_str() {
                 Some("duckduckgo") => "duckduckgo",
@@ -1053,12 +1217,65 @@ impl Policy {
     }
 }
 
-/// What the local model may answer. The app rebuilds the action from it and rates it again.
+/// What the model may answer. The app rebuilds the action from it and rates it again.
 pub enum Choice {
     Act(Intent, Option<usize>),
     Say(String),
 }
-pub fn choice(raw: &Value, heard: &str, controls: &[Value]) -> Result<Choice> {
+/// Actions that only exist while the model sees a picture.
+fn seen(raw: &Value, sight: Option<&Sight>) -> Result<Option<Intent>> {
+    let touch = match raw["do"].as_str().ok_or("invalid")? {
+        "click" => Some(Touch::Click),
+        "double_click" => Some(Touch::Double),
+        "right_click" => Some(Touch::Right),
+        "drag" => Some(Touch::Drag),
+        "key" => None,
+        _ => return Ok(None),
+    };
+    let sight = sight.ok_or("invalid")?;
+    let harm = match raw["harm"].as_str().ok_or("invalid")? {
+        "none" => Risk::Low,
+        "send" => Risk::High,
+        "delete_or_pay" => Risk::Critical,
+        _ => return Err("invalid"),
+    };
+    let text = raw["text"].as_str().ok_or("invalid")?.trim();
+    let Some(touch) = touch else {
+        return Combo::read(text, harm)
+            .map(|c| Some(Intent::Combo(c)))
+            .ok_or("invalid");
+    };
+    if text.is_empty() || validate(text).is_err() {
+        return Err("invalid");
+    }
+    let spot = |x: &str, y: &str| {
+        sight.place(
+            raw[x].as_u64().ok_or("invalid")?,
+            raw[y].as_u64().ok_or("invalid")?,
+        )
+    };
+    let at = spot("x", "y")?;
+    Ok(Some(Intent::Point(Point {
+        touch,
+        at,
+        to: if touch == Touch::Drag {
+            spot("to_x", "to_y")?
+        } else {
+            at
+        },
+        label: text.chars().take(100).collect(),
+        harm,
+    })))
+}
+pub fn choice(
+    raw: &Value,
+    heard: &str,
+    controls: &[Value],
+    sight: Option<&Sight>,
+) -> Result<Choice> {
+    if let Some(intent) = seen(raw, sight)? {
+        return Ok(Choice::Act(intent, None));
+    }
     let text = raw["text"].as_str().ok_or("invalid")?.trim();
     let id = raw["id"].as_u64().ok_or("invalid")? as usize;
     let named = |text: &str| !text.is_empty() && plain(heard).contains(&plain(text));
@@ -1137,7 +1354,10 @@ pub enum Move {
     Ask(String),
     Finish(String),
 }
-pub fn step(raw: &Value, said: &str, controls: &[Value]) -> Result<Move> {
+pub fn step(raw: &Value, said: &str, controls: &[Value], sight: Option<&Sight>) -> Result<Move> {
+    if let Some(intent) = seen(raw, sight)? {
+        return Ok(Move::Act(intent, None, false));
+    }
     let text = raw["text"].as_str().ok_or("invalid")?.trim();
     let short = || text.chars().take(900).collect::<String>();
     let usable = !text.is_empty() && text.len() <= 100 && validate(text).is_ok();
@@ -1169,7 +1389,7 @@ pub fn step(raw: &Value, said: &str, controls: &[Value]) -> Result<Move> {
         }
         "press" | "scroll_down" | "scroll_up" | "undo" | "next_tab" | "previous_tab"
         | "new_tab" | "close_tab" | "back" | "forward" | "reload" | "top" | "bottom" | "enter"
-        | "redo" => match choice(raw, said, controls)? {
+        | "redo" => match choice(raw, said, controls, sight)? {
             Choice::Act(Intent::TakeBack, _) => Move::Act(Intent::Key(Key::Undo), None, false),
             Choice::Act(intent, i) => Move::Act(intent, i, false),
             Choice::Say(_) => return Err("invalid"),
@@ -1420,7 +1640,7 @@ mod tests {
         assert!(off_limits("KeePassXC.exe") && !off_limits("notepad.exe"));
     }
     fn loose() -> Value {
-        json!({"low":"now","medium":"now","high":"now","research":"now","seconds":1,"engine":"bing","together":true,"everywhere":true,"voice":true,"notes":false,
+        json!({"low":"now","medium":"now","high":"now","research":"now","seconds":1,"engine":"bing","together":true,"everywhere":true,"voice":true,"notes":false,"look":true,
             "apps":[{"app":"Shop.exe","rule":"now"},{"app":"mail.exe","rule":"ask"}]})
     }
     #[test]
@@ -1475,7 +1695,7 @@ mod tests {
     }
     #[test]
     fn damaged_settings_are_refused() {
-        let raw = json!({"low":"now","medium":"countdown","high":"ask","research":"now","seconds":2,"engine":"duckduckgo","together":false,"everywhere":false,"voice":true,"notes":false,"apps":[]});
+        let raw = json!({"low":"now","medium":"countdown","high":"ask","research":"now","seconds":2,"engine":"duckduckgo","together":false,"everywhere":false,"voice":true,"notes":false,"look":true,"apps":[]});
         assert_eq!(Policy::read(&raw), Ok(Policy::default()));
         for (key, bad) in [
             ("low", json!("yes")),
@@ -1577,7 +1797,7 @@ mod tests {
             json!({"kind":"edit","label":"Name"}),
             json!({"kind":"button","label":"Save"}),
         ];
-        let ask = |v: Value| choice(&v, "write Elif there please", &c);
+        let ask = |v: Value| choice(&v, "write Elif there please", &c, None);
         assert!(matches!(ask(json!({"do":"press","id":2,"text":""})),
             Ok(Choice::Act(Intent::Press(l), Some(1))) if l == "Save"));
         assert!(matches!(
@@ -1604,7 +1824,7 @@ mod tests {
             json!({"kind":"edit","label":"Ad"}),
             json!({"kind":"button","label":"Kaydet"}),
         ];
-        let plan = |v: Value| step(&v, "adımı Elif yap ve kaydet", &c);
+        let plan = |v: Value| step(&v, "adımı Elif yap ve kaydet", &c, None);
         let typed = |own| {
             let text = if own { "Merhaba" } else { "Elif" };
             let intent = Intent::Type {
@@ -1668,5 +1888,87 @@ mod tests {
         for s in ["Sign in", "Sepete ekle", "Download", "Üye ol", "Öde", "a"] {
             assert!(!followable(s), "{s}");
         }
+    }
+    #[test]
+    fn places_and_keys_need_a_picture_and_keep_their_rules() {
+        let sight = crate::control::sight::tests::sample();
+        let raw = |what: &str, text: &str, harm: &str| json!({"do":what,"id":0,"text":text,"x":600,"y":300,"to_x":10,"to_y":10,"harm":harm});
+        let plan = |v: Value| step(&v, "oyunu başlat", &[], Some(&sight));
+        assert_eq!(
+            step(&raw("click", "Oyna", "none"), "", &[], None),
+            Err("invalid")
+        );
+        let Ok(Move::Act(click, None, false)) = plan(raw("click", "Oyna", "none")) else {
+            panic!()
+        };
+        let Intent::Point(p) = &click else { panic!() };
+        assert_eq!((p.touch, p.at == p.to), (Touch::Click, true));
+        assert_eq!(risk(&click, "Oyna", "game.exe", ""), Risk::Medium);
+        // The real name counts next to the model's, and so does the question around "yes".
+        assert_eq!(
+            risk(&click, "Dosyayı sil Oyna", "a.exe", ""),
+            Risk::Critical
+        );
+        assert_eq!(risk(&click, "Evet", "a.exe", "Kaydı sil"), Risk::Critical);
+        assert_eq!(risk(&click, "Gönder", "a.exe", ""), Risk::High);
+        // The model can only make an action stricter.
+        for (harm, expected) in [("send", Risk::High), ("delete_or_pay", Risk::Critical)] {
+            let Ok(Move::Act(i, ..)) = plan(raw("click", "Oyna", harm)) else {
+                panic!()
+            };
+            assert_eq!(risk(&i, "Oyna", "a.exe", ""), expected);
+            let policy = Policy::default();
+            assert_eq!(policy.gate(&i, expected, "a.exe"), Gate::Ask);
+        }
+        let mut far = raw("click", "Oyna", "none");
+        far["x"] = json!(5000);
+        assert_eq!(plan(far), Err("invalid"));
+        assert_eq!(plan(raw("click", "", "none")), Err("invalid"));
+        assert_eq!(plan(raw("click", "Oyna", "maybe")), Err("invalid"));
+        let Ok(Move::Act(Intent::Point(drag), ..)) = plan(raw("drag", "Klip", "none")) else {
+            panic!()
+        };
+        assert!(drag.at != drag.to);
+
+        let key = |text: &str| match plan(raw("key", text, "none")) {
+            Ok(Move::Act(i @ Intent::Combo(_), ..)) => Some(i),
+            _ => None,
+        };
+        for (text, expected) in [
+            ("space", Risk::Medium),
+            ("left", Risk::Medium),
+            ("c", Risk::Medium),
+            ("Ctrl+S", Risk::Medium),
+            ("ctrl+w", Risk::High),
+            ("alt+f4", Risk::High),
+            ("delete", Risk::Critical),
+            ("shift+del", Risk::Critical),
+        ] {
+            assert_eq!(
+                risk(&key(text).unwrap(), "", "a.exe", ""),
+                expected,
+                "{text}"
+            );
+        }
+        assert_eq!(
+            risk(&key("space").unwrap(), "Kaydı sil", "a.exe", ""),
+            Risk::Critical
+        );
+        assert_eq!(
+            risk(&key("ctrl+m").unwrap(), "", "cmd.exe", ""),
+            Risk::Critical
+        );
+        for text in ["", "enter", "win+r", "ctrl+space", "ctrl", "a+b", "ş"] {
+            assert_eq!(key(text), None, "{text}");
+        }
+        let Some(Intent::Combo(c)) = key("ctrl+shift+left") else {
+            panic!()
+        };
+        assert_eq!(c.name(), "Ctrl+Shift+Left");
+        assert_eq!(
+            take_back(&key("delete").unwrap(), "", "", "a.exe"),
+            Reverse::Act(Intent::Key(Key::Undo))
+        );
+        assert_eq!(take_back(&click, "", "", "a.exe"), Reverse::Nothing);
     }
 }
