@@ -178,8 +178,10 @@ impl Sight {
 /// Whether two small pictures differ in more than a blinking cursor or a spinner.
 pub fn stirred(before: &[u8], after: &[u8]) -> bool {
     let changed = before
-        .chunks_exact(4)
-        .zip(after.chunks_exact(4))
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .zip(after.as_chunks::<4>().0)
         .filter(|(a, b)| (0..3).any(|i| a[i].abs_diff(b[i]) > 24))
         .count();
     before.len() != after.len() || changed * 100 > before.len() / 4 * 2

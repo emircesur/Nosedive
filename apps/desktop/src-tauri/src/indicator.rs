@@ -124,8 +124,12 @@ pub fn without<T>(take: impl FnOnce() -> T) -> T {
     while VISIBLE.load(Ordering::SeqCst) && start.elapsed() < Duration::from_millis(80) {
         std::thread::sleep(Duration::from_millis(2));
     }
-    // One frame for the desktop to be composed again.
-    std::thread::sleep(Duration::from_millis(20));
+    // The desktop has to be composed again without it.
+    for _ in 0..2 {
+        // SAFETY: only waits for the next frame.
+        unsafe { windows_sys::Win32::Graphics::Dwm::DwmFlush() };
+    }
+    std::thread::sleep(Duration::from_millis(10));
     let out = take();
     ASIDE.store(false, Ordering::SeqCst);
     out
@@ -296,8 +300,13 @@ impl Canvas {
         }
         // SAFETY: the bitmap has exactly this many bytes and nothing else uses it.
         let out = unsafe { std::slice::from_raw_parts_mut(self.bits, data.len()) };
-        for (to, from) in out.chunks_exact_mut(4).zip(data.chunks_exact(4)) {
-            to.copy_from_slice(&[from[2], from[1], from[0], from[3]]);
+        for (to, from) in out
+            .as_chunks_mut::<4>()
+            .0
+            .iter_mut()
+            .zip(data.as_chunks::<4>().0)
+        {
+            *to = [from[2], from[1], from[0], from[3]];
         }
         true
     }
@@ -564,6 +573,14 @@ pub fn place() -> Option<(i32, i32)> {
     VISIBLE
         .load(Ordering::SeqCst)
         .then(|| TIP.lock().ok().and_then(|t| *t))?
+}
+/// Whether the system leaves the window out by itself. A test can switch to hiding it.
+#[cfg(test)]
+pub fn hides_by_itself(change: Option<bool>) -> bool {
+    if let Some(by_itself) = change {
+        CAPTURED.store(!by_itself, Ordering::SeqCst);
+    }
+    !CAPTURED.load(Ordering::SeqCst)
 }
 #[cfg(test)]
 static TIP: Mutex<Option<(i32, i32)>> = Mutex::new(None);

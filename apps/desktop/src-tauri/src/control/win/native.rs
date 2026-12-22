@@ -618,10 +618,22 @@ fn green_pointer_stays_out_of_the_picture() {
     thread::sleep(Duration::from_millis(500));
     let shown = indicator::place().expect("the pointer is visible");
     assert_eq!((shown.0, shown.1), (at.x, at.y));
-    let during = look::look(&client, &place).unwrap();
-    for (x, y) in [(6, 6), (14, 14), (20, 12)] {
-        assert!(!before.differs(&during, (at.x + x, at.y + y)));
-    }
+    let apart = |what: &str| {
+        let during = look::look(&client, &place).unwrap();
+        let seen = [(6, 6), (14, 14), (20, 12)]
+            .iter()
+            .any(|(x, y)| before.differs(&during, (at.x + x, at.y + y)));
+        eprintln!("{what}: in the picture {seen}");
+        !seen
+    };
+    let by_itself = indicator::hides_by_itself(None);
+    let first = apart(&format!("left out by the system {by_itself}"));
+    indicator::hides_by_itself(Some(false));
+    let hidden = apart("hidden for the picture");
+    thread::sleep(Duration::from_millis(200));
+    assert!(indicator::place().is_some(), "it comes back");
+    indicator::hides_by_itself(Some(by_itself));
+    assert!(first && hidden);
     assert_eq!(root(at).unwrap(), ui.owner, "clicks reach the window below");
     indicator::click(at);
     thread::sleep(Duration::from_millis(1300));
