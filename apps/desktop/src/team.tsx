@@ -1,8 +1,10 @@
-import { note } from "./profile";
+import { erase, note } from "./profile";
+import { bytes } from "./store.ts";
 import { useState, useEffect } from "react";
 import {
   CalendarClock,
   Check,
+  UserMinus,
   ChevronLeft,
   Pencil,
   Play,
@@ -18,6 +20,10 @@ import {
   specialty,
   names,
   roles,
+  lookOf,
+  restyle,
+  removeBot,
+  dismiss,
   type Role,
 } from "./characters";
 import {
@@ -68,15 +74,122 @@ export function AddBot({
     </>
   );
 }
-function NewBot({ tr: t, add }: { tr: boolean; add: (role: Role) => void }) {
-  const [name, rename] = useState(""),
-    [shape, setShape] = useState(6),
-    [color, paint] = useState(6),
+/** Rename, restyle or remove the selected companion. Nose itself always stays. */
+export function ManageBot({
+  role,
+  tr: t,
+  close,
+  removed,
+}: {
+  role: Role;
+  tr: boolean;
+  close: () => void;
+  removed: (role: Role) => void;
+}) {
+  const custom = !!lookOf(role);
+  const [ask, confirm] = useState(false),
+    [busy, work] = useState(false),
+    [fail, error] = useState(false);
+  async function remove() {
+    if (!custom) {
+      removed(role);
+      dismiss(role);
+      return;
+    }
+    work(true);
+    error(false);
+    try {
+      await removeBot(role, async (id) => {
+        await erase(id);
+        removed(id);
+      });
+      const rest = read().filter((j) => j.role !== role);
+      localStorage.noseJobs = JSON.stringify(rest);
+      window.dispatchEvent(new Event("jobs"));
+    } catch {
+      work(false);
+      error(true);
+    }
+  }
+  return (
+    <div className="manage">
+      {custom ? (
+        <NewBot tr={t} edit={role} add={close} />
+      ) : (
+        <div className="noseHeader">
+          <Avatar role={role} />
+          <h1>{names[role]}</h1>
+        </div>
+      )}
+      {fail && (
+        <p role="alert">
+          {t
+            ? "Profil dosyaları silinemedi. Bot yerinde duruyor."
+            : "Could not delete the profile files. The bot was kept."}
+        </p>
+      )}
+      {ask ? (
+        <div className="confirmBar" role="alert">
+          <span>
+            {custom
+              ? t
+                ? "Karakter, hafıza, kayıtlı görevler ve bu cihazdaki zamanlamalar kalıcı olarak silinir. VPS zamanlamaları kalır."
+                : "Permanently deletes its profile, memory, saved tasks and schedules on this device. VPS schedules remain."
+              : t
+                ? "Listeden kalkar. Hafızası ve görevleri saklanır, + ile geri ekleyebilirsin."
+                : "Hides it from your team. Memory and tasks are kept. Add it back with +."}
+          </span>
+          <button
+            className="small"
+            disabled={busy}
+            onClick={() => confirm(false)}
+          >
+            {t ? "Vazgeç" : "Cancel"}
+          </button>
+          <button className="small danger" disabled={busy} onClick={remove}>
+            {custom
+              ? t
+                ? "Kalıcı sil"
+                : "Delete bot"
+              : t
+                ? "Ekipten çıkar"
+                : "Remove from team"}
+          </button>
+        </div>
+      ) : (
+        <button className="small" onClick={() => confirm(true)}>
+          {custom ? <Trash2 size={15} /> : <UserMinus size={15} />}
+          {custom
+            ? t
+              ? "Botu sil…"
+              : "Delete bot…"
+            : t
+              ? "Ekipten çıkar…"
+              : "Remove from team…"}
+        </button>
+      )}
+    </div>
+  );
+}
+function NewBot({
+  tr: t,
+  add,
+  edit,
+}: {
+  tr: boolean;
+  add: (role: Role) => void;
+  edit?: Role;
+}) {
+  const look = edit && lookOf(edit);
+  const [name, rename] = useState(look?.name ?? ""),
+    [shape, setShape] = useState(look?.shape ?? 6),
+    [color, paint] = useState(look?.color ?? 6),
     [purpose, describe] = useState(""),
     [busy, saving] = useState(false),
     [fail, error] = useState(false);
-  const size = new TextEncoder().encode(purpose).length;
-  const valid = !!name.trim() && !!purpose.trim() && size <= 4096 && !busy;
+  const size = bytes(purpose);
+  const valid =
+    !!name.trim() && (!!edit || !!purpose.trim()) && size <= 4096 && !busy;
   return (
     <form
       className="teamForm"
@@ -85,6 +198,11 @@ function NewBot({ tr: t, add }: { tr: boolean; add: (role: Role) => void }) {
         if (!valid) return;
         saving(true);
         try {
+          if (edit) {
+            restyle(edit, { name, shape, color });
+            add(edit);
+            return;
+          }
           add(
             await createBot(name, shape, color, async (id) => {
               await note(id, "heart.md", purpose.trim());
@@ -97,7 +215,15 @@ function NewBot({ tr: t, add }: { tr: boolean; add: (role: Role) => void }) {
         }
       }}
     >
-      <h2>{t ? "Yeni Nose" : "New Nose"}</h2>
+      <h2>
+        {edit
+          ? t
+            ? "İsim ve görünüm"
+            : "Name and look"
+          : t
+            ? "Yeni Nose"
+            : "New Nose"}
+      </h2>
       <div className="mascot prototype" key={shape + "-" + color}>
         <CustomFace color={color} shape={shape} />
       </div>
@@ -129,7 +255,7 @@ function NewBot({ tr: t, add }: { tr: boolean; add: (role: Role) => void }) {
       <label>
         {t ? "İsim" : "Name"}
         <input
-          autoFocus
+          autoFocus={!edit}
           placeholder={t ? "Örn. Mavi" : "e.g. Blue"}
           maxLength={24}
           required
@@ -137,25 +263,31 @@ function NewBot({ tr: t, add }: { tr: boolean; add: (role: Role) => void }) {
           onChange={(e) => rename(e.target.value)}
         />
       </label>
-      <label>
-        {t ? "Bu bot ne yapsın?" : "What should this bot do?"}
-        <textarea
-          required
-          rows={3}
-          value={purpose}
-          onChange={(e) => describe(e.target.value)}
-          placeholder={
-            t
-              ? "Örn. Her pazartesi toplantı notlarımı özetle. Önce kararları, sonra yapılacakları listele."
-              : "Summarize meeting notes. List decisions first, then action items."
-          }
-        />
-        {size > 4096 && <small role="alert">{size} / 4096 B</small>}
-      </label>
+      {!edit && (
+        <label>
+          {t ? "Bu bot ne yapsın?" : "What should this bot do?"}
+          <textarea
+            required
+            rows={3}
+            value={purpose}
+            onChange={(e) => describe(e.target.value)}
+            placeholder={
+              t
+                ? "Örn. Her pazartesi toplantı notlarımı özetle. Önce kararları, sonra yapılacakları listele."
+                : "Summarize meeting notes. List decisions first, then action items."
+            }
+          />
+          {size > 4096 && <small role="alert">{size} / 4096 B</small>}
+        </label>
+      )}
       <p>
-        {t
-          ? "Tanım bu cihazda heart.md’ye kaydedilir. Çalışma saatini Zamanlama’dan ayarla."
-          : "Saved to heart.md on this device. Set run times separately in Schedule."}
+        {edit
+          ? t
+            ? "Bot kimliği, hafızası ve görevleri değişmez."
+            : "The bot keeps its ID, memory and tasks."
+          : t
+            ? "Tanım bu cihazda heart.md’ye kaydedilir. Çalışma saatini Zamanlama’dan ayarla."
+            : "Saved to heart.md on this device. Set run times separately in Schedule."}
       </p>
       {fail && (
         <p role="alert">
@@ -163,7 +295,13 @@ function NewBot({ tr: t, add }: { tr: boolean; add: (role: Role) => void }) {
         </p>
       )}
       <button type="submit" disabled={!valid} className="primary">
-        {t ? "Botu oluştur" : "Create bot"}
+        {edit
+          ? t
+            ? "Görünümü kaydet"
+            : "Save look"
+          : t
+            ? "Botu oluştur"
+            : "Create bot"}
       </button>
     </form>
   );
@@ -353,6 +491,7 @@ export function Agenda({
               <input
                 type="datetime-local"
                 required
+                max="2099-12-31T23:59"
                 value={date}
                 onChange={(e) => schedule(e.target.value)}
               />
@@ -383,7 +522,7 @@ export function Agenda({
             disabled={
               !editing.title.trim() ||
               !editing.action.trim() ||
-              (!phone && new TextEncoder().encode(editing.action).length > 512)
+              (!phone && bytes(editing.action) > 512)
             }
           >
             {t ? "Zamanlamayı kaydet" : "Save schedule"}

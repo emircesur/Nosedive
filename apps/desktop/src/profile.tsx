@@ -1,5 +1,6 @@
 import { styleFor, names, template } from "./characters";
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef, type RefObject } from "react";
+import { bytes as size } from "./store.ts";
 import { invoke } from "@tauri-apps/api/core";
 import { Avatar, type Role } from "./wave";
 import { ChevronLeft } from "lucide-react";
@@ -12,6 +13,13 @@ export async function note(role: Role, name: string, save?: string) {
   }
   return invoke<string>("profile", { role, name, save: save ?? null });
 }
+export async function erase(role: Role) {
+  if (window.NosediveAndroid) {
+    if (!window.NosediveAndroid.remove(role)) throw Error("profile");
+  } else await invoke("profile_remove", { role });
+}
+/** Returns true when the open editor needs an answer before it can close. */
+export type Guard = RefObject<(() => boolean) | null>;
 export async function context(
   role: Role,
   local: boolean,
@@ -40,7 +48,6 @@ export async function context(
       "\n";
   }
   const cap = window.NosediveAndroid ? 2800 : 4096;
-  const size = (s: string) => new TextEncoder().encode(s).length;
   const latest = "New message: " + prompt;
   if (size(prefix + latest) > cap) {
     const room = cap - size(prelude + latest) - 20;
@@ -66,16 +73,30 @@ export function Editor({
   role,
   tr,
   close,
+  guard,
 }: {
   role: Role;
   tr: boolean;
   close: () => void;
+  guard?: Guard;
 }) {
+  const [leaving, ask] = useState(false);
+  const own = useRef<(() => boolean) | null>(null);
+  const hold = guard ?? own;
   const [file, pick] = useState("heart.md"),
     [text, set] = useState(""),
     [original, load] = useState(""),
     [status, update] = useState("");
   const dirty = text !== original;
+  useEffect(() => {
+    hold.current = () => {
+      if (dirty) ask(true);
+      return dirty;
+    };
+    return () => {
+      hold.current = null;
+    };
+  }, [dirty, hold]);
   useEffect(() => {
     let ok = true;
     update("loading");
@@ -94,7 +115,7 @@ export function Editor({
       ok = false;
     };
   }, [file, role]);
-  const bytes = new TextEncoder().encode(text).length;
+  const bytes = size(text);
   async function save() {
     update("saving");
     try {
@@ -110,7 +131,9 @@ export function Editor({
       <div className="noseHeader">
         <button
           className="icon"
-          onClick={close}
+          onClick={() => {
+            if (!hold.current?.()) close();
+          }}
           aria-label={tr ? "Geri" : "Back"}
         >
           <ChevronLeft />
@@ -118,6 +141,27 @@ export function Editor({
         <Avatar role={role} />
         <h1 style={{ textTransform: "capitalize" }}>{names[role]}</h1>
       </div>
+      {leaving && dirty && (
+        <div className="confirmBar" role="alert">
+          <span>
+            {tr
+              ? file + " kaydedilmedi. Değişiklikler silinsin mi?"
+              : file + " has unsaved changes. Discard them?"}
+          </span>
+          <button className="small" onClick={() => ask(false)}>
+            {tr ? "Düzenlemeye dön" : "Keep editing"}
+          </button>
+          <button
+            className="small danger"
+            onClick={() => {
+              hold.current = null;
+              close();
+            }}
+          >
+            {tr ? "Kaydetmeden kapat" : "Discard"}
+          </button>
+        </div>
+      )}
       <div className="tabs">
         {["heart.md", "memory.md"].map((f) => (
           <button

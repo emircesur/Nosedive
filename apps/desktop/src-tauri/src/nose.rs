@@ -25,7 +25,15 @@ pub(crate) fn file(base: &Path, role: &str, name: &str, save: Option<String>) ->
         if text.len() > 4096 || text.contains('\0') {
             return Err("size");
         }
-        fs::write(&path, text.as_bytes()).map_err(|_| "save")?;
+        // Replace in one step so an interrupted save keeps the previous notes.
+        let draft = folder.join(format!(".{}.tmp", uuid::Uuid::new_v4()));
+        if fs::write(&draft, text.as_bytes())
+            .and_then(|()| fs::rename(&draft, &path))
+            .is_err()
+        {
+            let _ = fs::remove_file(&draft);
+            return Err("save");
+        }
         return Ok(text);
     }
     if !path.exists() {
@@ -48,6 +56,28 @@ pub(crate) fn file(base: &Path, role: &str, name: &str, save: Option<String>) ->
         return Err("size");
     }
     fs::read_to_string(path).map_err(|_| "read")
+}
+/// Built-in companions keep their files. Only a custom bot's own folder is removed.
+pub(crate) fn remove(base: &Path, role: &str) -> Result<()> {
+    if !valid_role(role) || !role.starts_with("bot-") {
+        return Err("profile");
+    }
+    let root = base.join("nose");
+    let folder = root.join(role);
+    if root.is_symlink() || folder.is_symlink() {
+        return Err("profile");
+    }
+    if folder.exists() {
+        fs::remove_dir_all(folder).map_err(|_| "remove")?;
+    }
+    Ok(())
+}
+#[tauri::command]
+pub fn profile_remove(app: tauri::AppHandle, role: String) -> Result<()> {
+    remove(
+        &app.path().app_local_data_dir().map_err(|_| "folder")?,
+        &role,
+    )
 }
 #[tauri::command]
 pub fn profile(
@@ -87,5 +117,17 @@ fn editable_and_isolated() {
     file(&base, first, "memory.md", Some("separate".into())).unwrap();
     assert_eq!(file(&base, second, "memory.md", None).unwrap(), "");
     assert_eq!(file(&base, first, "memory.md", None).unwrap(), "separate");
+    for kept in ["dash", "..", "bot-../../dash", ""] {
+        assert!(remove(&base, kept).is_err());
+    }
+    remove(&base, first).unwrap();
+    remove(&base, first).unwrap();
+    assert_eq!(file(&base, first, "memory.md", None).unwrap(), "");
+    assert_eq!(file(&base, "dash", "memory.md", None).unwrap(), "Türkçe");
+    let names: Vec<_> = fs::read_dir(base.join("nose/dash"))
+        .unwrap()
+        .map(|f| f.unwrap().file_name())
+        .collect();
+    assert_eq!(names, ["memory.md"]);
     fs::remove_dir_all(base).unwrap();
 }

@@ -39,7 +39,7 @@ footer,
 label,
 .examples,
 h1,
-.result strong {
+:where(section).result strong {
   display: flex;
   align-items: center;
 }
@@ -188,7 +188,7 @@ select,
   font-weight: 650;
 }
 .route,
-.result strong {
+:where(section).result strong {
   display: inline-flex;
   align-items: center;
   gap: 7px;
@@ -257,20 +257,20 @@ textarea::placeholder {
   background: #ffb687;
   color: #3f210f;
 }
-.result {
+:where(section).result {
   flex: 1;
   min-height: 0;
   margin: 17px 24px 10px;
   overflow: auto;
   scrollbar-width: thin;
 }
-.result strong {
+:where(section).result strong {
   font-size: 13px;
   font-weight: 600;
   color: #ade6da;
   gap: 8px;
 }
-.result p {
+:where(section).result p {
   font-size: 13px;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
@@ -300,7 +300,7 @@ select {
 .listening .pointer {
   color: #ffb17c;
 }
-.error strong,
+.error .stage strong,
 .error .pointer,
 aside {
   color: #ffac90;

@@ -19,7 +19,11 @@ export function Local({
     try {
       const choices = await invoke<string[]>("ollama_list");
       list(choices);
-      select(choices[0] ?? "");
+      select(
+        choices.find((name) => name === localStorage.ollamaModel) ??
+          choices[0] ??
+          "",
+      );
       set(choices.length ? "ready" : "empty");
     } catch {
       set("error");
@@ -45,7 +49,13 @@ export function Local({
               </option>
             ))}
           </select>
-          <button className="small" onClick={() => onUse(chosen)}>
+          <button
+            className="small"
+            onClick={() => {
+              localStorage.ollamaModel = chosen;
+              onUse(chosen);
+            }}
+          >
             {tr ? "Kullan" : "Use model"}
           </button>
         </div>

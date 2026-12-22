@@ -7,11 +7,13 @@ mod control;
 #[cfg(windows)]
 mod indicator;
 mod nose;
+mod notch;
 mod ollama;
 mod pet;
 mod providers;
 #[cfg(all(test, windows))]
 mod smoke;
+mod turn;
 mod vps;
 
 #[tauri::command]
@@ -40,8 +42,7 @@ fn preview(
     let cmd = context
         .lock()
         .map_err(|_| "busy")?
-        .recognize(&text, Instant::now())
-        .map_or_else(|| text.parse(), Ok)?;
+        .interpret(&text, Instant::now())?;
     let event = session.preview(&cmd);
     let detail = match cmd {
         nosedive_core::command::Command::Scroll(x, y) => format!("Δ ({x}, {y})"),
@@ -136,10 +137,14 @@ fn main() {
         .manage(bridge::Bridge::default())
         .manage(audio::Key::default())
         .manage(providers::Keys::default())
+        .manage(turn::Turns::default())
         .invoke_handler(tauri::generate_handler![
             preview,
             nose::profile,
+            nose::profile_remove,
+            turn::stop_replies,
             pet::edge_pet,
+            notch::notch,
             vps::vps_once,
             bridge::bridge_open,
             bridge::bridge_code,

@@ -36,6 +36,36 @@ fn every_verb_parses() {
     }
 }
 #[test]
+fn dictated_commands_ignore_capitals_and_final_punctuation() {
+    let mut input = InstantCommands::default();
+    let now = Instant::now();
+    for (spoken, plain) in [
+        ("Aşağı kaydır.", "scroll 0 4"),
+        ("Scroll down!", "scroll 0 4"),
+        ("Click #3.", "click #3"),
+        ("Point 320 180", "point 320 180"),
+        ("Safari'yi aç.", "open Safari"),
+        ("Type #1 Hello there.", "type #1 Hello there."),
+    ] {
+        assert_eq!(
+            input.interpret(spoken, now),
+            plain.parse::<Command>(),
+            "{spoken}"
+        );
+    }
+    for bad in [
+        "",
+        "Click",
+        "Dance now",
+        "Click #3 and send",
+        "Scroll 0 999",
+    ] {
+        assert!(input.interpret(bad, now).is_err(), "{bad}");
+    }
+    // The wire grammar itself stays case-sensitive.
+    assert!("Click #3".parse::<Command>().is_err());
+}
+#[test]
 fn malformed_input_does_not_become_an_action() {
     for cmd in [
         "",

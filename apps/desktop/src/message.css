@@ -1,0 +1,148 @@
+.rich {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+.rich p,
+.rich li {
+  color: inherit;
+  font-size: inherit;
+  line-height: 1.55;
+  margin: 0;
+  white-space: pre-wrap;
+}
+.rich .heading {
+  font-weight: 650;
+}
+.rich strong {
+  font-size: inherit;
+  letter-spacing: inherit;
+  color: inherit;
+  font-weight: 650;
+  text-transform: none;
+}
+.rich ul,
+.rich ol {
+  margin: 0;
+  padding-left: 22px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  white-space: normal;
+}
+.rich code {
+  font:
+    0.88em/1.5 "Cascadia Mono",
+    Consolas,
+    ui-monospace,
+    monospace;
+  background: #17382b12;
+  border-radius: 6px;
+  padding: 1px 5px;
+}
+.rich pre {
+  margin: 0;
+  padding: 10px 12px;
+  overflow-x: auto;
+  scrollbar-width: thin;
+  background: #17382b0f;
+  border-radius: 11px;
+  white-space: pre;
+  overflow-wrap: normal;
+}
+.rich pre code {
+  background: none;
+  padding: 0;
+}
+.rich pre:focus-visible {
+  outline: 2px solid #049c6e;
+}
+.copyReply {
+  flex: none;
+  align-self: flex-end;
+  width: 28px;
+  height: 28px;
+  opacity: 0;
+}
+.reply:hover .copyReply,
+.answer:hover .copyReply,
+.copyReply:focus-visible,
+.copyReply:not([data-state=""]) {
+  opacity: 1;
+}
+.copyReply[data-state="done"] {
+  color: var(--accent);
+}
+.copyReply[data-state="failed"] {
+  color: #ac3245;
+}
+@media (hover: none) {
+  .copyReply {
+    opacity: 0.75;
+  }
+}
+/* Assistant and phone threads */
+.answer {
+  display: flex;
+  align-items: flex-end;
+  gap: 4px;
+  max-width: 94%;
+  align-self: flex-start;
+}
+.answer .bubble {
+  max-width: none;
+  min-width: 0;
+}
+.retry {
+  gap: 6px;
+  align-self: flex-start;
+}
+.reply.failed {
+  flex-wrap: wrap;
+}
+.reply.failed .retry {
+  margin-left: 41px;
+}
+.crash {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  justify-content: center;
+  padding: 34px;
+  background: #f7fbf9;
+  color: #142921;
+  border-radius: 27px;
+}
+.crash .primary {
+  margin: 0;
+}
+.crash code {
+  font-size: 12px;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+/* Unsaved notes and bot removal */
+.confirmBar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 11px 13px;
+  border-radius: 14px;
+  background: #fff3d9;
+  color: #5e4218;
+  font-size: 13px;
+}
+.confirmBar span {
+  flex: 1 1 180px;
+}
+.confirmBar .danger {
+  color: #ac3245;
+}
+.manage {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}

@@ -1,8 +1,11 @@
 import { usePet } from "./pet";
 import type { Entry } from "./studio";
 import { Avatar, type Role } from "./wave";
+import { Notch, type Bar } from "./notch";
+import { dictatedSteps } from "./logic.ts";
 import { useState, useRef, useEffect } from "react";
 import { Channel, invoke } from "@tauri-apps/api/core";
+import { MAX_RECIPES, recipeList } from "./store.ts";
 import "./live.css";
 
 const eng = {
@@ -48,6 +51,10 @@ const eng = {
   allow: "Allow once",
   help: "Double Esc to stop",
   fill: "New field contents",
+  goal: "Task steps",
+  again: "Back to this task",
+  finished: "Check the result",
+  retry: "Try again",
   verify: "Rechecking target",
   reset: "Choose another",
   submitted: "The app accepted the request. Check the result.",
@@ -112,6 +119,10 @@ const tur: typeof eng = {
   allow: "Bir kez izin ver",
   help: "Durdurmak için iki kez Esc",
   fill: "Alanın yeni içeriği",
+  goal: "Görev adımları",
+  again: "Bu göreve dön",
+  finished: "Sonucu kontrol et",
+  retry: "Yeniden dene",
   verify: "Hedef tekrar denetleniyor",
   reset: "Yeni hedef seç",
   submitted: "Uygulama isteği kabul etti. Sonucu kontrol et.",
@@ -176,7 +187,18 @@ export function Live({
   draft,
   role,
   log,
+  bar,
+  chat,
+  heard,
+  onBusy,
+  onStart,
 }: {
+  /** Set while the window is docked at the top of the screen. */
+  bar?: Bar;
+  chat: () => void;
+  heard: { text: string } | null;
+  onBusy: (busy: boolean) => void;
+  onStart: () => void;
   tr: boolean;
   model: string;
   say: (msg: string) => void;
@@ -189,7 +211,7 @@ export function Live({
   const [action, pick] = useState<Action>(draft ? "assist" : "point");
   const [value, edit] = useState(draft.trim());
   const [saved, save] = useState<string[]>(() =>
-    JSON.parse(localStorage["recipes-" + role] || "[]"),
+    recipeList(localStorage["recipes-" + role]),
   );
   function storeRecipes(next: string[]) {
     save(next);
@@ -212,6 +234,22 @@ export function Live({
     "observing",
   ].includes(phase);
   const task = mode === "task";
+  const [dock, setDock] = useState(localStorage.autoNotch === "1");
+  useEffect(() => {
+    onBusy(busy);
+    return () => onBusy(false);
+  }, [busy]);
+  useEffect(() => {
+    // Dictation only fills the form. Starting and approving stay manual.
+    if (!heard || busy) return;
+    show({ state: "idle" });
+    const replacing = action === "replace";
+    if (!task && !replacing) change("task");
+    stageAt(0);
+    edit(
+      !replacing && model === "rules" ? dictatedSteps(heard.text) : heard.text,
+    );
+  }, [heard]);
   const [stage, stageAt] = useState(0);
   const windows = value.split("|").map((s) => s.trim());
   const scripted =
@@ -284,11 +322,14 @@ export function Live({
       say(
         next.state === "error"
           ? s.blocked
-          : next.state === "submitted"
-            ? s.submitted
-            : next.state === "ended"
-              ? s.ended
-              : s.reset,
+          : next.state === "submitted" ||
+              next.state === "ended" ||
+              next.state === "verified" ||
+              next.state === "limit" ||
+              next.state === "marked" ||
+              next.state === "input"
+            ? s[next.state]
+            : s.reset,
       );
       if (!task) edit("");
       accept(false);
@@ -317,6 +358,7 @@ export function Live({
         driveConsent: mode === "drive" && consent,
         progress: channel,
       });
+      onStart();
     } catch (err) {
       receive({ state: "error", reason: String(err) as keyof typeof s });
     }
@@ -335,42 +377,31 @@ export function Live({
     choose(m);
     pick(actions[m][0]);
   }
-  return (
-    <section className="live">
-      {petFailed && (
-        <small role="status">
-          {tr ? "Kenar görünümü açılamadı." : "Could not show the companion."}
-        </small>
-      )}
-      <nav>
-        {(["guide", "bg", "drive", "task"] as const).map((m) => (
-          <button
-            key={m}
-            className="small"
-            disabled={busy}
-            aria-pressed={mode === m}
-            onClick={() => change(m)}
-          >
-            {s[m]}
-          </button>
-        ))}
-        <span className="fill" />
-        <span className="route">
-          <i />
-          {s.local}
-        </span>
-      </nav>
-      <div className="noseHeader">
-        <Avatar role={role} state={phase} />
-        <strong>
-          {task
-            ? s.task +
-              (windows.length > 1
-                ? " · " + (stage + 1) + "/" + windows.length
-                : "")
-            : s[mode]}
-        </strong>
-      </div>
+  const heading = busy
+    ? (update.step ? update.step + "/6 · " : "") +
+      (phase === "planning" || phase === "observing"
+        ? s[phase]
+        : phase === "picking"
+          ? seconds
+            ? s.picking + " · " + seconds
+            : s.waiting
+          : phase === "review"
+            ? s.ask
+            : phase === "mark"
+              ? s.mark
+              : s.verify)
+    : phase === "error"
+      ? s.blocked
+      : phase === "idle"
+        ? s[mode]
+        : s.finished;
+  const petNote = petFailed && (
+    <small role="status">
+      {tr ? "Kenar görünümü açılamadı." : "Could not show the companion."}
+    </small>
+  );
+  const panel = (
+    <>
       {phase === "idle" ? (
         <>
           <div className="row">
@@ -398,6 +429,10 @@ export function Live({
                   stageAt(0);
                   edit(e.target.value);
                 }}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" && !e.nativeEvent.isComposing)
+                    void start();
+                }}
                 placeholder={
                   task
                     ? tr
@@ -405,13 +440,13 @@ export function Live({
                       : "type Elif > press Search"
                     : s.fill
                 }
-                aria-label={s.fill}
+                aria-label={task ? s.goal : s.fill}
                 autoComplete="off"
                 spellCheck="false"
               />
             )}
           </div>
-          <p>
+          <p className="hint">
             {task
               ? model
                 ? scripted || model === "rules"
@@ -458,7 +493,8 @@ export function Live({
               <button
                 className="small"
                 disabled={
-                  !valid || (!saved.includes(value) && saved.length >= 10)
+                  !valid ||
+                  (!saved.includes(value) && saved.length >= MAX_RECIPES)
                 }
                 onClick={() =>
                   storeRecipes(
@@ -479,16 +515,35 @@ export function Live({
             </div>
           )}
           {task && model && (
-            <p>
+            <p className="hint">
               {scripted || model === "rules"
                 ? tr
                   ? "Yerel kurallar"
                   : "Local rules"
-                : "Ollama · " + model}
+                : model.startsWith("auto:")
+                  ? (tr
+                      ? "Yerel kurallar + Ollama · "
+                      : "Local rules + Ollama · ") + model.slice(5)
+                  : "Ollama · " + model}
             </p>
           )}
           {task && windows.length > 1 && (
             <div className="stageDetail">{windows[stage]}</div>
+          )}
+          {!bar && (
+            <label>
+              <input
+                type="checkbox"
+                checked={dock}
+                onChange={(e) => {
+                  localStorage.autoNotch = e.target.checked ? "1" : "0";
+                  setDock(e.target.checked);
+                }}
+              />
+              {tr
+                ? "Başlayınca ekranın üstüne geç"
+                : "Move to the top of the screen on start"}
+            </label>
           )}
           <button className="primary" disabled={!valid} onClick={start}>
             {s.pick}
@@ -580,12 +635,91 @@ export function Live({
               {tr ? "Sonraki pencereyi incele" : "Review next window"}
             </button>
           )}
+          {phase === "error" && (
+            <button
+              className="primary"
+              onClick={() => {
+                accept(false);
+                show({ state: "idle" });
+              }}
+            >
+              {task ? s.again : s.retry}
+            </button>
+          )}
           <button className="small" onClick={reset}>
             {s.reset}
           </button>
         </div>
       )}
       <div className="liveFoot">{busy ? s.help : s.none}</div>
+    </>
+  );
+  if (bar)
+    return (
+      <Notch
+        bar={bar}
+        state={bar.hearing ? "listening" : phase}
+        title={
+          bar.hearing
+            ? tr
+              ? "Dinliyorum"
+              : "Listening"
+            : bar.waiting
+              ? tr
+                ? "Yazıya çevriliyor"
+                : "Transcribing"
+              : heading
+        }
+        busy={busy}
+        force={phase !== "idle"}
+        tabs={[
+          { label: tr ? "Sohbet" : "Chat", on: false, pick: chat },
+          ...(["task", "bg", "drive", "guide"] as const).map((m) => ({
+            label: s[m],
+            on: mode === m,
+            pick: () => change(m),
+          })),
+        ]}
+      >
+        <div className="live">
+          {petNote}
+          {panel}
+        </div>
+      </Notch>
+    );
+  return (
+    <section className="live">
+      {petNote}
+      <nav>
+        {(["guide", "bg", "drive", "task"] as const).map((m) => (
+          <button
+            key={m}
+            className="small"
+            disabled={busy}
+            aria-pressed={mode === m}
+            onClick={() => change(m)}
+          >
+            {s[m]}
+          </button>
+        ))}
+        <span className="fill" />
+        <span className="route">
+          <i />
+          {s.local}
+        </span>
+      </nav>
+      <div className="noseHeader">
+        <Avatar role={role} state={phase} />
+        <strong>
+          {task
+            ? s.task +
+              (windows.length > 1
+                ? " · " + (stage + 1) + "/" + windows.length
+                : "")
+            : s[mode]}
+        </strong>
+      </div>
+      {panel}
     </section>
   );
 }

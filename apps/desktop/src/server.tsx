@@ -132,6 +132,9 @@ export function Server({
         <input
           className="field"
           placeholder={tr ? "SSH bağlantı adı" : "SSH host alias"}
+          aria-label={tr ? "SSH bağlantı adı" : "SSH host alias"}
+          autoComplete="off"
+          spellCheck="false"
           value={host}
           disabled={confirm || busy}
           onChange={(e) => {
@@ -141,6 +144,7 @@ export function Server({
         />
       </div>
       <select
+        aria-label={tr ? "Sunucu işlemi" : "Server action"}
         disabled={confirm || busy}
         value={action}
         onChange={(e) => {
@@ -169,6 +173,7 @@ export function Server({
           <div className="dateRow serverTiming">
             <input
               type="datetime-local"
+              aria-label={tr ? "İlk çalıştırma" : "First run"}
               value={date}
               disabled={busy || confirm}
               onChange={(e) => {
@@ -177,6 +182,7 @@ export function Server({
               }}
             />
             <select
+              aria-label={tr ? "Tekrar" : "Repeat"}
               disabled={busy || confirm}
               value={period}
               onChange={(e) => {

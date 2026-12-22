@@ -1,7 +1,10 @@
 import { Pet } from "./pet";
+import { Boundary } from "./crash";
+import { CopyReply, Retry, Rich, useFollow } from "./message";
+import { bytes } from "./store.ts";
 import { useJobs } from "./team";
 import { type Role } from "./characters";
-import { names } from "./characters";
+import { names, useTeam } from "./characters";
 import { LogicalSize } from "@tauri-apps/api/dpi";
 import { Studio, type Entry } from "./studio";
 import { context } from "./profile";
@@ -17,6 +20,7 @@ import { doubleEscape, samples16, speechAllowed, tick } from "./logic.ts";
 import { en, tr } from "./i18n";
 import mark from "./mark.svg";
 import { Brand, Dock, Orb, measure } from "./wave";
+import { NotchChat, type Bar, type Tab } from "./notch";
 import { useSound, VoiceSettings, ReadChoice } from "./voice";
 import { Devices, Mobile } from "./mobile";
 import {
@@ -45,6 +49,7 @@ const icons = {
   arrow: "M4 12h16m-7-7 7 7-7 7",
   shield: "M12 2 4 6v6q0 6 8 10 8-4 8-10V6zM9 12l2 2 4-5",
   cursor: "M4 3l16 9-7 2-3 7z",
+  notch: "M3 4h18M7 4v5q0 3 3 3h4q3 0 3-3V4M12 16v5m-3-3 3-3 3 3",
   dots: "M5 12h1m6 0h1m6 0h1",
 };
 function Icon({ name }: { name: keyof typeof icons }) {
@@ -161,6 +166,7 @@ function App() {
     lang === "tr"
       ? "Ollama ve seçilen yerel modeli kontrol et."
       : "Check Ollama and the selected local model.";
+  useTeam();
   const { ready: due } = useJobs();
   const [autoAgenda, reviewAgenda] = useState(0);
   const [journal, record] = useState<Entry[]>([]);
@@ -176,10 +182,13 @@ function App() {
     localModel || active?.model || model,
   ]);
   const history = threads[threadKey] ?? [];
-  const tail = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    tail.current?.scrollIntoView({ block: "end" });
-  }, [response, history.length, phase]);
+  const box = useRef<HTMLDivElement>(null);
+  const follow = useFollow(
+    box,
+    response,
+    phase,
+    threadKey + ":" + history.length + ":" + tab,
+  );
   const rec = useRef<MediaRecorder | null>(null);
   const previous = useRef(-1),
     serial = useRef(0),
@@ -202,10 +211,32 @@ function App() {
   }, [native]);
   const studio = accepted && tab === 1 && !settings && !live;
   const fromStudio = useRef(false);
-  const wide = useRef(false);
+  const [notch, setNotch] = useState(false);
+  const [notchOpen, unfold] = useState(true);
+  const [diving, dive] = useState(false);
+  const [askVoice, needVoice] = useState(false);
+  const [heard, hear] = useState<{ text: string } | null>(null);
+  const frame = useRef<HTMLElement>(null);
+  const shape = notch ? "notch" : studio ? "studio" : "small";
+  const shaped = useRef("small");
   useEffect(() => {
-    if (!native || studio === wide.current) return;
-    wide.current = studio;
+    if (!native || shape !== "notch" || !frame.current) return;
+    // The window hugs the panel, so it never covers more of the app below.
+    const el = frame.current;
+    const watch = new ResizeObserver(() => {
+      if (el.offsetHeight)
+        void invoke("notch", {
+          width: el.offsetWidth,
+          height: Math.min(440, el.offsetHeight),
+        }).catch(() => setNotch(false));
+    });
+    watch.observe(el);
+    return () => watch.disconnect();
+  }, [shape, native]);
+  useEffect(() => {
+    if (!native || shape === shaped.current) return;
+    shaped.current = shape;
+    if (shape === "notch") return;
     const w = getCurrentWindow();
     const width = studio ? Math.min(1100, screen.availWidth - 12) : 544;
     const height = studio ? Math.min(730, screen.availHeight - 12) : 558;
@@ -213,7 +244,7 @@ function App() {
       .setSize(new LogicalSize(width, height))
       .then(() => w.center())
       .catch(() => {});
-  }, [studio, native]);
+  }, [studio, shape, native]);
   const moving =
     native &&
     !reduced &&
@@ -251,9 +282,11 @@ function App() {
     wantsAudio.current = false;
     const active = rec.current;
     if (active?.state === "recording") active.stop();
+    if (phase === "thinking") void invoke("stop_replies").catch(() => {});
     if (phase === "login") void invoke("sign_out").catch(() => {});
     setPhase("idle");
     setResponse("");
+    needVoice(false);
   }
   function select(next: Mode) {
     reset();
@@ -305,6 +338,11 @@ function App() {
     const attempt = ++serial.current;
     setResponse("");
     if (!inStudio) setText(value);
+    if (isChat && bytes(value) > 4096) {
+      setResponse(s.tooLong);
+      setPhase("error");
+      return;
+    }
     setPhase("thinking");
     try {
       let output: string;
@@ -364,6 +402,9 @@ function App() {
         model: s.modelFail,
         plan: s.invalidPlan,
         access: s.access,
+        size: s.tooLong,
+        incomplete: s.cutOff,
+        login: s.chatFail,
       };
       if (serial.current === attempt) {
         setResponse(
@@ -401,6 +442,7 @@ function App() {
       }
     }
   }
+  const micReady = voice && (audio.cfg.stt !== "cloud" || audio.connected);
   async function mic() {
     if (wantsAudio.current) {
       wantsAudio.current = false;
@@ -414,14 +456,18 @@ function App() {
       pending ||
       !accepted ||
       settings ||
-      live ||
+      (live && (!notch || diving)) ||
       (tab !== 0 && !studio) ||
       audio.call ||
       document.querySelector("dialog[open]")
     )
       return;
     audio.stop();
-    if (!voice || (audio.cfg.stt === "cloud" && !audio.connected)) {
+    if (!micReady) {
+      if (notch) {
+        needVoice(true);
+        return;
+      }
       go(3, 3);
       setResponse(
         t
@@ -477,10 +523,23 @@ function App() {
             },
           );
           if (serial.current === current) {
+            if (live) {
+              hear({ text: transcript });
+              setPhase("idle");
+              return;
+            }
             if (studio) compose(transcript);
             else setText(transcript);
-            if (!studio && speechAllowed(mode, voice)) await send(transcript);
-            else setPhase("idle");
+            // Cloud chat always waits for Send. On-device chat can answer directly.
+            if (
+              !studio &&
+              (speechAllowed(mode, voice) || (notch && !!localModel))
+            )
+              await send(transcript);
+            else {
+              setPhase("idle");
+              setTimeout(() => input.current?.focus());
+            }
           }
         } catch {
           if (serial.current === current) {
@@ -518,10 +577,15 @@ function App() {
       if (e.key === "Escape") {
         if (doubleEscape(previous.current, performance.now())) {
           reset();
+          previous.current = -1;
+          if (notch) {
+            // Stop the work but keep the strip where it is.
+            if (diving) void invoke("live_cancel").catch(() => {});
+            return;
+          }
           configure(false);
           setLive(false);
           setTab(0);
-          previous.current = -1;
         } else previous.current = performance.now();
       }
       if (e.code === "Space" && e.ctrlKey) {
@@ -582,6 +646,7 @@ function App() {
 
   function go(i: number, p = 0) {
     reset();
+    setNotch(false);
     reviewAgenda(0);
     fromStudio.current = studio && i === 3;
     setTab(i);
@@ -601,54 +666,144 @@ function App() {
   }
   function openControl(goal = "") {
     go(0);
+    hear(null);
     setTask(goal);
     setLive(true);
   }
+  const hasModel = !!(model || active || localModel);
+  function enterNotch() {
+    if (wantsAudio.current || phase === "error") reset();
+    if (!live) {
+      if (studio) {
+        setText(noseDraft);
+        compose("");
+      }
+      if (hasModel) {
+        setMode("chat");
+        setPlan(false);
+      } else if (mode === "chat") setMode("dry");
+    }
+    reviewAgenda(0);
+    configure(false);
+    setTab(0);
+    unfold(true);
+    setNotch(true);
+  }
+  const hearing = phase === "opening" || phase === "listening";
+  const bar: Bar = {
+    tr: t,
+    role: audio.role,
+    level: audio.level,
+    still: reduced,
+    open: notchOpen,
+    unfold: (open) => {
+      if (!open && (askVoice || (live && phase === "error"))) reset();
+      unfold(open);
+    },
+    hearing,
+    waiting: pending && !hearing,
+    mic: () => void (pending && !hearing ? reset() : mic()),
+    exit: () => {
+      if (wantsAudio.current) reset();
+      setNotch(false);
+    },
+    settings: () => go(3, 3),
+    askVoice,
+    notice: askVoice
+      ? t
+        ? "Mikrofon kapalı. Bir kez izin ver, sonra buradan konuş."
+        : "The microphone is off. Allow it once, then talk from here."
+      : live && phase === "error"
+        ? response
+        : "",
+  };
+  const notchTabs: Tab[] = [
+    {
+      label: hasModel ? (t ? "Sohbet" : "Chat") : t ? "Deneme" : "Dry-run",
+      on: true,
+      pick: () => {},
+    },
+    ...(available
+      ? [
+          {
+            label: t ? "Görev" : "Task",
+            on: false,
+            pick: () => {
+              reset();
+              hear(null);
+              setTask(text.trim() || " ");
+              setText("");
+              setLive(true);
+            },
+          },
+        ]
+      : []),
+  ];
   const back = live || settings || tab !== 0;
   const listening = phase === "listening",
     isBusy = pending && !listening;
   const showText = !!response || !!(mode === "chat" && loadFailed);
   const onMic = audio.talk ? audio.stop : isBusy ? reset : mic;
   return (
-    <main className={phase} data-studio={studio} data-reduce={reduced}>
-      <header data-tauri-drag-region>
-        <Brand />
-        <span className="fill" data-tauri-drag-region />
-        {accepted && due.length > 0 && !pending && !live && (
+    <main
+      ref={frame}
+      className={phase}
+      data-studio={studio}
+      data-notch={notch}
+      data-reduce={reduced}
+    >
+      {!notch && (
+        <header data-tauri-drag-region>
+          <Brand />
+          <span className="fill" data-tauri-drag-region />
+          {accepted && due.length > 0 && !pending && !live && (
+            <button
+              className="dueNow"
+              onClick={() => {
+                go(1);
+                compose("");
+                audio.choose(due[0].role as Role);
+                reviewAgenda(Date.now());
+              }}
+            >
+              {due.length + (t ? " görev zamanı geldi" : " due")}
+            </button>
+          )}
           <button
-            className="dueNow"
+            className="lang"
             onClick={() => {
-              go(1);
-              compose("");
-              audio.choose(due[0].role as Role);
-              reviewAgenda(Date.now());
+              reset();
+              setLang(t ? "en" : "tr");
             }}
           >
-            {due.length + (t ? " görev zamanı geldi" : " due")}
+            {s.lang}
           </button>
-        )}
-        <button
-          className="lang"
-          onClick={() => {
+          {accepted &&
+            control(
+              back ? "back" : "settings",
+              back ? s.back : s.settings,
+              () => go(settings && fromStudio.current ? 1 : back ? 0 : 3),
+            )}
+          {accepted &&
+            native &&
+            !settings &&
+            control(
+              "notch",
+              t ? "Ekranın üstüne sabitle" : "Dock to the top of the screen",
+              enterNotch,
+            )}
+          {control("min", s.min, () => {
+            // Never leave a microphone or desktop task running out of sight.
+            if (live || audio.call || ["opening", "listening"].includes(phase))
+              go(0);
+            if (native) void getCurrentWindow().minimize();
+          })}
+          {control("close", s.exit, () => {
             reset();
-            setLang(t ? "en" : "tr");
-          }}
-        >
-          {s.lang}
-        </button>
-        {accepted &&
-          control(back ? "back" : "settings", back ? s.back : s.settings, () =>
-            go(settings && fromStudio.current ? 1 : back ? 0 : 3),
-          )}
-        {control("min", s.min, () => {
-          go(0);
-          if (native) void getCurrentWindow().minimize();
-        })}
-        {control("close", s.exit, () => {
-          reset();
-          if (native) void getCurrentWindow().close();
-        })}
-      </header>
+            if (native) void getCurrentWindow().close();
+          })}
+        </header>
+      )}
       {!accepted ? (
         <section className="notice">
           <h1>
@@ -691,6 +846,53 @@ function App() {
           draft={task}
           log={log}
           say={(msg) => void audio.say(msg, "steps")}
+          bar={notch ? bar : undefined}
+          heard={heard}
+          onBusy={dive}
+          onStart={() => {
+            if (native && localStorage.autoNotch === "1") {
+              unfold(true);
+              setNotch(true);
+            }
+          }}
+          chat={() => {
+            reset();
+            setLive(false);
+            if (hasModel) setMode("chat");
+            else setMode("dry");
+          }}
+        />
+      ) : notch ? (
+        <NotchChat
+          bar={bar}
+          tabs={notchTabs}
+          state={audio.talk ? "talking" : phase}
+          status={status}
+          field={input}
+          text={text}
+          setText={(value) => {
+            setText(value);
+            if (phase === "error" || askVoice) reset();
+          }}
+          send={() => void send(text)}
+          stop={reset}
+          pending={pending}
+          chat={mode === "chat"}
+          destination={
+            destination + " · " + (localModel || active?.model || model)
+          }
+          question={
+            phase === "thinking" || phase === "error" || mode !== "chat"
+              ? phase === "idle"
+                ? ""
+                : text
+              : (history.at(-2) ?? "")
+          }
+          answer={
+            response ||
+            (mode === "chat" && !pending ? (history.at(-1) ?? "") : "")
+          }
+          placeholder={mode === "chat" ? s.input : s.type}
         />
       ) : settings ? (
         <section className="prefs">
@@ -737,7 +939,7 @@ function App() {
                     className="small"
                     onClick={() => {
                       remember({});
-                      void invoke("sign_out");
+                      void invoke("sign_out").catch(() => {});
                       pick("");
                       setModels([]);
                       select("dry");
@@ -825,6 +1027,20 @@ function App() {
         <Studio
           key={audio.role + String(autoAgenda)}
           autoAgenda={!!autoAgenda}
+          removed={(id) => {
+            reset();
+            compose("");
+            remember((old) =>
+              id.startsWith("bot-")
+                ? Object.fromEntries(
+                    Object.entries(old).filter(
+                      ([key]) => JSON.parse(key)[0] !== id,
+                    ),
+                  )
+                : old,
+            );
+            audio.choose("nose");
+          }}
           audio={audio}
           reduced={reduced}
           voice={voice}
@@ -903,7 +1119,12 @@ function App() {
                   {t ? "Temizle" : "Clear"}
                 </button>
               </div>
-              <div className="messages" aria-live="polite">
+              <div
+                className="messages"
+                aria-live="polite"
+                ref={box}
+                onScroll={follow}
+              >
                 {!history.length && !pending && (
                   <div className="bubble">
                     {loadFailed
@@ -918,16 +1139,33 @@ function App() {
                           destination}
                   </div>
                 )}
-                {history.map((m, i) => (
-                  <div className={i % 2 ? "bubble" : "bubble mine"} key={i}>
-                    {m}
-                  </div>
-                ))}
+                {history.map((m, i) =>
+                  i % 2 ? (
+                    <div className="answer" key={i}>
+                      <div className="bubble">
+                        <Rich text={m} />
+                      </div>
+                      <CopyReply text={m} tr={t} />
+                    </div>
+                  ) : (
+                    <div className="bubble mine" key={i}>
+                      {m}
+                    </div>
+                  ),
+                )}
                 {pending && text && <div className="bubble mine">{text}</div>}
                 {(pending || phase === "error") && (
-                  <div className="bubble">{response || status}</div>
+                  <div className="bubble">
+                    {response && phase === "thinking" ? (
+                      <Rich text={response} />
+                    ) : (
+                      response || status
+                    )}
+                  </div>
                 )}
-                <div ref={tail} />
+                {phase === "error" && !!text.trim() && (
+                  <Retry tr={t} onClick={() => void send(text)} />
+                )}
               </div>
             </>
           ) : (
@@ -1098,16 +1336,18 @@ function App() {
         </>
       )}
       {audio.error && <aside role="alert">{audio.error}</aside>}
-      {accepted && <Dock tr={t} tab={settings ? 3 : tab} go={go} />}
+      {accepted && !notch && <Dock tr={t} tab={settings ? 3 : tab} go={go} />}
     </main>
   );
 }
 createRoot(document.getElementById("root")!).render(
-  "__NOSE_PET__" in window ? (
-    <Pet />
-  ) : window.NosediveAndroid ? (
-    <Mobile />
-  ) : (
-    <App />
-  ),
+  <Boundary>
+    {"__NOSE_PET__" in window ? (
+      <Pet />
+    ) : window.NosediveAndroid ? (
+      <Mobile />
+    ) : (
+      <App />
+    )}
+  </Boundary>,
 );

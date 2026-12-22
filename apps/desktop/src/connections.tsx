@@ -135,8 +135,12 @@ export function ApiSettings({
           <button
             className="small"
             onClick={async () => {
-              await invoke("forget_key");
-              onChange(null);
+              try {
+                await invoke("forget_key");
+                onChange(null);
+              } catch {
+                fail(true);
+              }
             }}
           >
             {s.clear}

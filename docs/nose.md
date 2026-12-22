@@ -12,6 +12,8 @@ Dash gives practical answers. Pip keeps them short. Sage teaches one step at a t
 - `memory.md` contains the notes you choose to keep. The bot does not write this file.
 - Each file is plain UTF-8, up to 4096 bytes. On Windows look in `%LOCALAPPDATA%\dev.nosedive.desktop\nose\<profile>`. Android uses the app's private files directory. Devices have separate files.
 - Local Ollama chat includes profile notes when they fit in the prompt budget. Android requires an additional toggle to include them with PC chat. Cloud chat uses the built-in personality, recent conversation and the text you send. Cloud voice uses the built-in personality. Control, VPS and MCP never read these files.
+- Closing the editor with unsaved text asks first. A double Escape still stops everything and discards the draft.
+- Rename, restyle or delete a custom bot from **Name, look & delete**. Deleting removes its files, saved tasks and schedules on that device. Cancel any VPS schedule separately. Built-in companions can be hidden and keep their data. Nose always stays.
 - In-session desktop chat threads are separated by character, route and model. Clear a thread to start over. Switching models keeps the previous thread in memory until the app exits.
 
 ## Speech
