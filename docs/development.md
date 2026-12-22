@@ -1,0 +1,62 @@
+# Development
+
+## Command line
+
+Install stable Rust with Cargo. Run these from the repository root.
+
+```sh
+cargo run --release -- doctor
+cargo run --release -- doctor --json --output readiness.json
+cargo run --release -- run
+cargo run --release -- run "aşağı kaydır"
+cargo run --release -- run "click #3" --log preview.jsonl
+cargo run --release -- replay preview.jsonl
+cargo run --release -- bench
+```
+
+The doctor checks local capabilities. Its JSON report contains OS, CPU architecture and tool availability only. Use a fresh path for each report. It never requests a screenshot, sends input or connects to a service.
+
+## Preview on screen
+
+The default run plays an offline search demo. To try a local screen preview, first close sensitive content. List displays with `cargo run --release -- displays`, then run `cargo run --release -- run --guide --display 0`. The program uses the captured dimensions to point at the center in its text preview. It sends no mouse or keyboard input.
+
+Read the [command reference](commands.md), [safety rules](safety.md), [data flow](privacy.md) and [measurements with raw samples](../BENCHMARKS.md).
+
+## Build and test
+
+On Ubuntu install `libpipewire-0.3-dev libxcb1-dev libxcb-randr0-dev libxcb-shm0-dev libxcb-xfixes0-dev libclang-dev libgbm-dev libwayland-dev libegl-dev`. Windows requires the MSVC build tools. macOS requires Xcode command line tools.
+
+```sh
+cargo build --locked --workspace --release
+cargo test --locked --workspace
+cargo fmt --all --check
+cargo clippy --workspace --all-targets -- -D warnings
+cargo deny check
+```
+
+Install the last tool separately with `cargo install --locked cargo-deny`. Desktop CI targets Windows, macOS and Linux.
+
+The Tauri app has its own lockfiles. A separate Windows CI job tests the VPS worker, builds the frontend and checks the desktop app. On Windows use Node 24, Rust with MSVC and WebView2. Build the frontend before the Rust executable.
+
+```sh
+npm ci --prefix apps/desktop
+npm --prefix apps/desktop test
+npm --prefix apps/desktop run build
+cargo test --release --locked --manifest-path apps/desktop/src-tauri/Cargo.toml
+cargo build --release --locked --manifest-path apps/desktop/src-tauri/Cargo.toml
+```
+
+The resulting GUI lives under `apps/desktop/src-tauri/target/release`. Build the workspace above and copy the CLI alongside the GUI before configuring MCP.
+
+On Windows x64, run `python scripts/package-windows.py` after both release builds. It collects the binaries and notices, verifies the ZIP against the packaged files and writes a SHA-256 checksum in `target/packages`.
+
+To run the Windows WebView2 integration test after building the frontend, use `cargo test --release --locked --manifest-path apps/desktop/src-tauri/Cargo.toml smoke::hidden_webview -- --ignored`. This test runs in an isolated profile with cloud handlers omitted. It checks the initial opt-in, a Turkish command through Rust, API selection and the default compact MCP checkbox.
+
+## Release a version
+
+`python scripts/version.py` checks that all five manifests and `CHANGELOG.md` name the same version.
+
+1. Raise the version in `Cargo.toml`, `apps/desktop/src-tauri/Cargo.toml`, `tauri.conf.json`, `package.json` and `AndroidManifest.xml`. Raise `versionCode` too. Refresh the lockfiles with `cargo update --workspace` in both Rust projects and `npm install --package-lock-only` in `apps/desktop`.
+2. Describe the changes under a new heading in `CHANGELOG.md`. That section becomes the release notes.
+3. Merge to `main`. The [Release workflow](../.github/workflows/release.yml) tests, builds with Cargo, packages Windows x64 and saves a **draft** release with the ZIP and its checksum.
+4. Download the draft, try it on Windows, then press **Publish**. Publishing creates the tag. Until then each push to `main` refreshes the draft.
