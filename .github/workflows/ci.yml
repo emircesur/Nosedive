@@ -1,5 +1,9 @@
 name: Desktop
-on: [push, pull_request]
+# Tags belong to the Release workflow.
+on:
+  push:
+    branches: ["**"]
+  pull_request:
 permissions:
   contents: read
 jobs:
@@ -52,3 +56,21 @@ jobs:
       - run: cargo clippy --manifest-path apps/desktop/src-tauri/Cargo.toml --locked --all-targets -- -D warnings
       - run: cargo test --manifest-path apps/desktop/src-tauri/Cargo.toml --locked
       - run: cargo build --manifest-path apps/desktop/src-tauri/Cargo.toml --locked
+  # Real windows, real input and a real browser page on the runner's own desktop.
+  desktop-control:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: npm ci
+        working-directory: apps/desktop
+      - run: npm run build
+        working-directory: apps/desktop
+      - run: cargo test --manifest-path apps/desktop/src-tauri/Cargo.toml --locked --no-run
+      - run: >-
+          cargo test --manifest-path apps/desktop/src-tauri/Cargo.toml --locked --
+          --ignored --nocapture --test-threads=1
+          isolated_controls changing_window live_session moving_the_mouse installed_programs
+          scrolling_and_opening stop_and_talk

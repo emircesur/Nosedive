@@ -182,7 +182,7 @@ impl Request {
 }
 
 #[derive(Default)]
-pub(super) struct Escape {
+pub struct Escape {
     down: bool,
     previous: Option<Instant>,
 }

@@ -17,7 +17,7 @@ impl Turns {
             id: self.0.load(Ordering::Acquire),
         }
     }
-    fn stop(&self) {
+    pub fn halt(&self) {
         self.0.fetch_add(1, Ordering::AcqRel);
     }
 }
@@ -34,7 +34,7 @@ impl Turn {
 
 #[tauri::command]
 pub fn stop_replies(turns: tauri::State<'_, Turns>) {
-    turns.stop()
+    turns.halt()
 }
 
 #[test]
@@ -43,7 +43,7 @@ fn stopping_ends_running_replies_only() {
     let first = turns.begin();
     let second = turns.begin();
     assert!(first.check().is_ok() && second.check().is_ok());
-    turns.stop();
+    turns.halt();
     assert_eq!(first.check(), Err("cancelled"));
     assert_eq!(second.check(), Err("cancelled"));
     assert!(turns.begin().check().is_ok());

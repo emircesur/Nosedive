@@ -1,10 +1,11 @@
 import { template } from "./characters";
 import { Avatar } from "./wave";
 import { gemini, localLoop } from "./conversation";
+import { clock } from "./listen.ts";
 import { useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { measure, Orb, type Level, type Role, roles } from "./wave";
-import { Volume2, AudioLines, Mic, Headphones } from "lucide-react";
+import { Volume2, AudioLines, Mic, Headphones, Keyboard } from "lucide-react";
 
 type Voice = { id: string; name: string; lang: string };
 type Setup = {
@@ -13,17 +14,29 @@ type Setup = {
   voice: string;
   stt: "local" | "cloud";
   call: "live" | "realtime" | "gemini" | "local";
+  /** Speaking over a local reply stops it. */
+  interrupt: boolean;
+  /** Minutes after which a paid cloud voice ends by itself. */
+  minutes: number;
 };
+const MINUTES = [5, 10, 15, 30, 60];
 const defaults: Setup = {
   read: "off",
   engine: "windows",
   voice: "",
   stt: "local",
   call: "local",
+  interrupt: true,
+  minutes: 10,
 };
 function prefs(id: Role): Setup {
   try {
-    return { ...defaults, ...JSON.parse(localStorage["sound-" + id] || "{}") };
+    const saved = {
+      ...defaults,
+      ...JSON.parse(localStorage["sound-" + id] || "{}"),
+    };
+    if (!MINUTES.includes(saved.minutes)) saved.minutes = defaults.minutes;
+    return saved;
   } catch {
     return defaults;
   }
@@ -36,6 +49,7 @@ async function rtc(
   lang: string,
   ready: () => void,
   text?: string,
+  cap = 120000,
 ) {
   const pc = new RTCPeerConnection(),
     speaker = new Audio(),
@@ -45,7 +59,7 @@ async function rtc(
   return new Promise<void>((resolve, reject) => {
     let done = false;
     const timer = setTimeout(() => finish(true), 20000);
-    const limit = setTimeout(() => finish(true), text ? 120000 : 600000);
+    const limit = setTimeout(() => finish(!!text), cap);
     function finish(failed = false) {
       if (done) return;
       done = true;
@@ -198,6 +212,7 @@ export function useSound(lang: string) {
   const [connected, key] = useState(false),
     [talk, speaking] = useState(false),
     [call, calling] = useState(""),
+    [since, began] = useState(0),
     [error, fail] = useState("");
   const job = useRef<AbortController | null>(null);
   const level = useRef(0);
@@ -265,7 +280,7 @@ export function useSound(lang: string) {
       }
     }
   }
-  async function start(model: string, google: string) {
+  async function start(model: string, google: string, halt: () => void) {
     if (call) {
       stop();
       return;
@@ -275,17 +290,52 @@ export function useSound(lang: string) {
     const task = new AbortController();
     job.current = task;
     calling("start");
+    began(0);
+    let opened = 0;
+    const limit = cfg.minutes * 60000;
+    const state = (next: string) => {
+      if (next === "open" && !opened) {
+        opened = Date.now();
+        began(opened);
+      }
+      calling(next);
+    };
     try {
-      const stream = { signal: task.signal, level, role, lang, state: calling };
+      const stream = { signal: task.signal, level, role, lang, state };
       if (cfg.call === "local") {
         if (!model || cfg.engine === "reader") throw Error("local");
-        await localLoop(stream, model, (text) =>
-          play(task.signal, cfg, text, lang, role, level),
+        await localLoop(
+          stream,
+          model,
+          (text, signal) =>
+            play(
+              AbortSignal.any([task.signal, signal]),
+              cfg,
+              text,
+              lang,
+              role,
+              level,
+            ),
+          cfg.interrupt,
+          halt,
         );
-      } else if (cfg.call === "gemini") await gemini(stream, google);
+      } else if (cfg.call === "gemini") await gemini(stream, google, limit);
       else
-        await rtc(task.signal, level, cfg.call, role, lang, () =>
-          calling("open"),
+        await rtc(
+          task.signal,
+          level,
+          cfg.call,
+          role,
+          lang,
+          () => state("open"),
+          undefined,
+          limit,
+        );
+      if (!task.signal.aborted && opened && Date.now() - opened >= limit - 500)
+        fail(
+          tr
+            ? "Belirlediğin süre doldu, konuşma kapandı."
+            : "Your time limit was reached and the call ended.",
         );
     } catch {
       if (!task.signal.aborted)
@@ -318,6 +368,7 @@ export function useSound(lang: string) {
     talk,
     stop,
     call,
+    since,
     start,
     error,
     fail,
@@ -348,7 +399,9 @@ export function VoiceSettings({
   audio,
   voice,
   enable,
+  talk,
 }: {
+  talk: { key: string; state: string; choose: (key: string) => void };
   audio: Sound;
   voice: boolean;
   enable: (v: boolean) => void;
@@ -383,6 +436,37 @@ export function VoiceSettings({
           onChange={(e) => enable(e.target.checked)}
         />
       </label>
+      <label className="setting">
+        <Keyboard size={17} />
+        {tr ? "Bas konuş tuşu" : "Talk key"}
+        <select
+          value={talk.key}
+          onChange={(e) => talk.choose(e.target.value)}
+          title={
+            tr
+              ? "Mikrofon açıkken her pencerede çalışır. Diğer uygulamalar bu tuşu o sırada kullanamaz."
+              : "Works in every window while the microphone is allowed. Other apps cannot use it then."
+          }
+        >
+          <option value="ctrl+space">
+            {tr ? "Ctrl + Boşluk" : "Ctrl + Space"}
+          </option>
+          <option value="ctrl+alt+space">
+            {tr ? "Ctrl + Alt + Boşluk" : "Ctrl + Alt + Space"}
+          </option>
+          <option value="f9">F9</option>
+          <option value="off">
+            {tr ? "Yalnızca bu pencerede" : "Only in this window"}
+          </option>
+        </select>
+      </label>
+      {talk.state === "taken" && (
+        <p role="alert">
+          {tr
+            ? "Bu tuşu başka bir uygulama kullanıyor. Başka birini seç."
+            : "Another app already uses this key. Choose a different one."}
+        </p>
+      )}
       <label className="setting">
         <AudioLines size={17} />
         {tr ? "Konuşmayı yazıya çevir" : "Transcription"}
@@ -492,6 +576,20 @@ export function VoiceSettings({
     </div>
   );
 }
+/** Local calls have no limit. Cloud calls show how much of yours is used. */
+function Elapsed({ since, limit }: { since: number; limit: number }) {
+  const [, tick] = useState(0);
+  useEffect(() => {
+    const id = setInterval(() => tick((n) => n + 1), 1000);
+    return () => clearInterval(id);
+  }, []);
+  if (!since) return null;
+  return (
+    <p className="elapsed" role="timer">
+      {clock(Date.now() - since) + (limit ? " / " + clock(limit * 60000) : "")}
+    </p>
+  );
+}
 export function CallPanel({
   reduced,
   ollama,
@@ -499,7 +597,9 @@ export function CallPanel({
   audio,
   settings,
   voice,
+  halt,
 }: {
+  halt: () => void;
   reduced: boolean;
   ollama: () => void;
   localModel: string;
@@ -550,9 +650,10 @@ export function CallPanel({
           </h1>
           <p>
             {tr
-              ? "Mikrofon açık · Bitirmek için dokun"
-              : "Microphone on · Tap to end"}
+              ? "Mikrofon açık · Bitirmek için dokun, “dur” de veya iki kez Esc"
+              : "Microphone on · Tap, say “stop” or press Esc twice to end"}
           </p>
+          <Elapsed since={audio.since} limit={local ? 0 : cfg.minutes} />
         </>
       ) : (
         <>
@@ -608,12 +709,38 @@ export function CallPanel({
                   ? "Canlı ses ayrı ücretli API kullanır. Sadece mikrofon paylaşılır. Ekran ve kontrol kapalı."
                   : "Live voice uses a separately billed API. Microphone only, no screen or controls."}
           </p>
+          {local ? (
+            <label className="setting">
+              {tr ? "Konuşunca sözünü kes" : "Interrupt by speaking"}
+              <input
+                type="checkbox"
+                checked={cfg.interrupt}
+                onChange={(e) => audio.change({ interrupt: e.target.checked })}
+              />
+            </label>
+          ) : (
+            <label className="setting">
+              {tr ? "En fazla süre" : "Time limit"}
+              <select
+                value={cfg.minutes}
+                onChange={(e) =>
+                  audio.change({ minutes: Number(e.target.value) })
+                }
+              >
+                {MINUTES.map((m) => (
+                  <option key={m} value={m}>
+                    {m + (tr ? " dakika" : " minutes")}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
           <button
             disabled={gem && !google.trim()}
             className="primary"
             onClick={
               ready
-                ? () => start(localModel, google.trim())
+                ? () => start(localModel, google.trim(), halt)
                 : local && !localModel
                   ? ollama
                   : settings

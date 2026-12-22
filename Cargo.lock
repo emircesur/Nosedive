@@ -1157,7 +1157,7 @@ dependencies = [
 
 [[package]]
 name = "nosedive-bench"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "nosedive-brain",
  "nosedive-core",
@@ -1169,7 +1169,7 @@ dependencies = [
 
 [[package]]
 name = "nosedive-brain"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "nosedive-core",
  "nosedive-safety",
@@ -1179,7 +1179,7 @@ dependencies = [
 
 [[package]]
 name = "nosedive-capture"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "image",
  "xcap",
@@ -1187,7 +1187,7 @@ dependencies = [
 
 [[package]]
 name = "nosedive-cli"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "clap",
  "nosedive-bench",
@@ -1203,7 +1203,7 @@ dependencies = [
 
 [[package]]
 name = "nosedive-core"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "serde",
  "url",
@@ -1211,7 +1211,7 @@ dependencies = [
 
 [[package]]
 name = "nosedive-models"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "nosedive-core",
  "nosedive-safety",
@@ -1222,7 +1222,7 @@ dependencies = [
 
 [[package]]
 name = "nosedive-safety"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "nosedive-core",
  "serde",

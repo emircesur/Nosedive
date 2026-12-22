@@ -6,6 +6,7 @@ mod chat;
 mod control;
 #[cfg(windows)]
 mod indicator;
+mod keys;
 mod nose;
 mod notch;
 mod ollama;
@@ -127,6 +128,7 @@ fn main() {
             ) {
                 use tauri::Manager;
                 window.state::<control::Controller>().stop();
+                window.state::<turn::Turns>().halt();
                 if let Some(p) = window.get_webview_window("companion") {
                     let _ = p.destroy();
                 }
@@ -138,6 +140,7 @@ fn main() {
         .manage(audio::Key::default())
         .manage(providers::Keys::default())
         .manage(turn::Turns::default())
+        .manage(keys::Keys::default())
         .invoke_handler(tauri::generate_handler![
             preview,
             nose::profile,
@@ -161,6 +164,17 @@ fn main() {
             control::live_start,
             control::live_cancel,
             control::live_approve,
+            control::session_start,
+            control::session_say,
+            control::routine_check,
+            control::session_hold,
+            control::session_cancel,
+            control::session_approve,
+            control::session_stop,
+            keys::keys_listen,
+            keys::keys_arm,
+            keys::talk_key,
+            keys::stop_everything,
             feedback,
             providers::use_key,
             providers::forget_key,

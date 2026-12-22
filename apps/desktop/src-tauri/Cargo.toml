@@ -3,7 +3,7 @@
 [package]
 name = "nosedive-desktop"
 edition = "2024"
-version = "0.2.0"
+version = "0.3.0"
 license = "MIT"
 
 [build-dependencies]
@@ -28,8 +28,8 @@ webbrowser = { version = "1.2", features = ["hardened"] }
 jsonwebtoken = { version = "12", default-features = false, features = ["rust_crypto"] }
 
 [target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.61.2", features = ["Win32_Foundation","Win32_Graphics_Gdi","Win32_UI_WindowsAndMessaging","Win32_UI_Input_KeyboardAndMouse","Win32_System_Threading"] }
-windows = { version = "0.62.2", features = ["Win32_Foundation","Win32_System_Com","Win32_UI_Accessibility","Media_Core","Media_SpeechSynthesis","Storage_Streams"] }
+windows-sys = { version = "0.61.2", features = ["Win32_Foundation","Win32_Graphics_Gdi","Win32_UI_WindowsAndMessaging","Win32_UI_Input_KeyboardAndMouse","Win32_System_Threading","Win32_System_SystemInformation","Win32_Graphics_Dwm"] }
+windows = { version = "0.62.2", features = ["Win32_Foundation","Win32_System_Com","Win32_System_Ole","Win32_System_Variant","Win32_UI_Accessibility","Win32_UI_Shell","Win32_UI_WindowsAndMessaging","Media_Core","Media_SpeechSynthesis","Storage_Streams"] }
 tiny-skia = "0.12.0"
 
 [profile.release]

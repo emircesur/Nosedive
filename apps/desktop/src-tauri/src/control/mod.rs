@@ -1,25 +1,46 @@
-//! Every operation needs a fresh local review. MCP never enters this path.
+//! Single steps and tasks need a fresh local review for every operation. A live session
+//! follows the consent rules the user chose for it. MCP never enters this path.
+#[cfg_attr(not(windows), allow(dead_code))]
+mod notes;
+#[cfg_attr(not(windows), allow(dead_code))]
+mod session;
+#[cfg_attr(not(windows), allow(dead_code))]
+mod spoken;
 #[cfg(windows)]
 mod win;
 #[cfg(windows)]
 mod workflow;
 
-use serde_json::Value;
 #[cfg(windows)]
-use std::{
-    sync::{Arc, Mutex},
-    time::Instant,
-};
+pub(crate) use workflow::Escape;
+
+use serde_json::Value;
+use std::sync::{Arc, Mutex};
+#[cfg(windows)]
+use std::time::Instant;
 use tauri::ipc::Channel;
 
 #[derive(Default, Clone)]
 pub struct Controller {
     #[cfg(windows)]
     active: Arc<Mutex<Option<Arc<workflow::Request>>>>,
+    session: Arc<Mutex<Option<Arc<session::Session>>>>,
+    /// Whether spoken words may answer a question in the current session.
+    by_voice: Arc<std::sync::atomic::AtomicBool>,
+    /// The window of the previous session, to continue without picking again.
+    #[cfg(windows)]
+    place: Arc<Mutex<Option<win::Place>>>,
 }
 
 impl Controller {
+    fn session(&self) -> Result<Arc<session::Session>, &'static str> {
+        let current = self.session.lock().map_err(|_| "busy")?;
+        current.clone().ok_or("stopped")
+    }
     pub fn stop(&self) {
+        if let Ok(session) = self.session() {
+            session.stop();
+        }
         #[cfg(windows)]
         if let Ok(current) = self.active.lock()
             && let Some(req) = current.as_ref()
@@ -84,6 +105,9 @@ pub fn live_start(
             op,
             workflow::Operation::Assist { .. }
         )));
+        if controller.session().is_ok() {
+            return Err("busy");
+        }
         let mut current = controller.active.lock().map_err(|_| "busy")?;
         if current.is_some() {
             return Err("busy");
@@ -120,5 +144,146 @@ pub fn live_start(
             progress,
         );
         Err("unsupported")
+    }
+}
+
+/// Starts listening for sentences about one window. `from` is "pick" for the window under
+/// the pointer after three seconds, "resume" for the previous one or "front" for the one
+/// in use when the wake phrase was heard.
+#[tauri::command]
+pub fn session_start(
+    window: tauri::WebviewWindow,
+    control: tauri::State<'_, Controller>,
+    policy: Value,
+    model: String,
+    routines: Value,
+    from: String,
+    progress: Channel<Value>,
+) -> Result<(), &'static str> {
+    if window.label() != "main" {
+        return Err("denied");
+    }
+    let policy = spoken::Policy::read(&policy)?;
+    #[cfg(windows)]
+    {
+        use tauri::Manager;
+        // The wake phrase is spoken while another window has the focus.
+        if from != "front" && !window.is_focused().unwrap_or(false) {
+            return Err("focus");
+        }
+        let controller = control.inner().clone();
+        if controller.active.lock().map_err(|_| "busy")?.is_some() {
+            return Err("busy");
+        }
+        let start = match from.as_str() {
+            "pick" => win::Start::Pick,
+            "resume" => win::Start::Resume(controller.place.lock().map_err(|_| "busy")?.clone()),
+            "front" => win::Start::Front,
+            _ => return Err("invalid"),
+        };
+        if from == "front" && window.is_minimized().unwrap_or(false) {
+            // The strip has to be visible before anything happens.
+            window.unminimize().map_err(|_| "focus")?;
+        }
+        controller
+            .by_voice
+            .store(policy.voice, std::sync::atomic::Ordering::Relaxed);
+        let setup = win::Setup {
+            policy,
+            model: (!model.is_empty()).then_some(model),
+            routines: spoken::routines(&routines),
+            folder: window
+                .path()
+                .document_dir()
+                .ok()
+                .map(|d| d.join("Nosedive")),
+            start,
+        };
+        let session = Arc::new(session::Session::default());
+        {
+            // A stopped worker may still be waiting for a model. It can no longer act.
+            let mut current = controller.session.lock().map_err(|_| "busy")?;
+            if let Some(old) = current.replace(session.clone()) {
+                old.stop();
+            }
+        }
+        if let Some(model) = setup.model.clone() {
+            // A failure shows up with the first sentence that needs the model.
+            std::thread::spawn(move || crate::ollama::warm(&model));
+        }
+        let place = controller.place.clone();
+        let slot = controller.session.clone();
+        let started = std::thread::Builder::new()
+            .name("live-session".into())
+            .spawn(move || {
+                let reason = win::converse(&session, setup, &place, &progress)
+                    .err()
+                    .unwrap_or("stopped");
+                session.stop();
+                if let Ok(mut current) = slot.lock()
+                    && current.as_ref().is_some_and(|s| Arc::ptr_eq(s, &session))
+                {
+                    *current = None;
+                }
+                let _ = progress.send(serde_json::json!({"state":"stopped","reason":reason}));
+            });
+        if started.is_err() {
+            *controller.session.lock().map_err(|_| "busy")? = None;
+            return Err("busy");
+        }
+        Ok(())
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = (control, policy, model, routines, from, progress);
+        Err("unsupported")
+    }
+}
+
+#[tauri::command]
+pub fn session_say(
+    control: tauri::State<'_, Controller>,
+    text: String,
+    spoken: bool,
+) -> Result<(), &'static str> {
+    if text.trim().is_empty() || text.len() > 2048 {
+        return Err("invalid");
+    }
+    let by_voice = control.by_voice.load(std::sync::atomic::Ordering::Relaxed);
+    control.session()?.say(&text, spoken, by_voice)
+}
+/// Which parts of a saved command would not work. 0 is the name, then come the steps.
+#[tauri::command]
+pub fn routine_check(name: String, steps: Vec<String>) -> Vec<usize> {
+    spoken::problems(&name, &steps)
+}
+#[tauri::command]
+pub fn session_hold(
+    control: tauri::State<'_, Controller>,
+    talking: bool,
+) -> Result<(), &'static str> {
+    control.session()?.hold(talking)
+}
+#[tauri::command]
+pub fn session_cancel(control: tauri::State<'_, Controller>) -> Result<(), &'static str> {
+    control.session()?.cancel()
+}
+/// A click in the focused window. A spoken yes goes through `session_say` instead, and a
+/// model reaches neither.
+#[tauri::command]
+pub fn session_approve(
+    window: tauri::WebviewWindow,
+    control: tauri::State<'_, Controller>,
+    token: String,
+) -> Result<(), &'static str> {
+    if window.label() != "main" || !window.is_focused().unwrap_or(false) {
+        return Err("focus");
+    }
+    control.session()?.approve(&token)
+}
+#[tauri::command]
+pub fn session_stop(control: tauri::State<'_, Controller>) {
+    if let Ok(session) = control.session() {
+        session.stop();
     }
 }

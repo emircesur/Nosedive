@@ -8,6 +8,9 @@ The interface opens in English or Turkish. No account is needed for local previe
 Read nose.md for voice, reviewed tasks, phone pairing and VPS permissions.
 In Nose, use + to add a bot. In Task, separate steps with > and windows with |.
 Select each window yourself. A final "check Label" looks for a visible button.
+Assistant > Live takes spoken or typed commands for the whole computer or one window. It can press and type
+after a short countdown. Set what asks first under Approval settings. Deleting and paying
+always ask. Say "stop" to end it.
 Use the dock icon to keep a task at the top of the screen. Type there or hold the microphone.
 See connections.md for model access, billing, microphone setup and Claude Code.
 Keep nosedive.exe next to the desktop app for MCP and command-line previews.
@@ -19,6 +22,9 @@ Klasörün tamamını çıkarın. WebView2 yüklü Windows'ta nosedive-desktop.e
 Yerel önizleme için üyelik gerekmez. Dili üst çubuktan değiştirebilirsiniz.
 Nose ekranında + ile bot ekleyin. Görev bölümünde adımları > ile, pencereleri | ile ayırın.
 Her pencereyi siz seçersiniz. Sondaki "doğrula Ara" adımı görünür Ara düğmesini arar.
+Asistan > Canlı, bütün bilgisayarda veya tek pencerede sesli ya da yazılı komutla çalışır. Kısa bir geri sayımdan
+sonra düğmeye basabilir ve yazabilir. Onay ayarlarını oradan değiştir. Silme ve ödeme
+her zaman sorar. "Dur" de, dursun.
 Sabitleme simgesiyle görevi ekranın üstünde tut. Oradan yaz veya mikrofonu basılı tutup konuş.
 MCP için nosedive.exe dosyasını aynı klasörde tutun.
 Bu sürüm imzasızdır. Kontrol menüsü onayınla gerçek işlemler yapabilir.

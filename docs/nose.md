@@ -18,7 +18,7 @@ Dash gives practical answers. Pip keeps them short. Sage teaches one step at a t
 
 ## Speech
 
-Choose Off, Answers or Answers & actions at first launch or in **Settings → Voice & motion**. These choices are saved per character. The mic stays off at startup. Actions use short status phrases. Speech cannot approve an action. An audio request can finish at the provider after local playback stops.
+Choose Off, Answers or Answers & actions at first launch or in **Settings → Voice & motion**. These choices are saved per character. The mic stays off at startup unless you turned on [Hey Nose](windows-control.md#hey-nose). Actions use short status phrases. Speech cannot approve an action. An audio request can finish at the provider after local playback stops.
 
 | Use | Local | Optional network |
 | --- | --- | --- |
@@ -27,9 +27,9 @@ Choose Off, Answers or Answers & actions at first launch or in **Settings → Vo
 | Live voice | Local Whisper, selected Ollama model and Windows or Kokoro, alternating turns | OpenAI Live, Realtime or Gemini Live 1 |
 | Android | On-device recognition on Android 12+ with a compatible engine, installed offline speech voices | Optional system provider, which may process voice or text remotely |
 
-Select a local text model under **Settings → Ollama**, allow the microphone, and pick a local speech engine to use keyless voice chat. Start it in **Nose**. Local mode waits for about half a second of quiet, then transcribes and speaks a reply. Only one side speaks at a time. Noise and missing language packs can affect detection. Kokoro presets here are English. Check the language of installed Windows voices before use.
+Select a local text model under **Settings → Ollama**, allow the microphone, and pick a local speech engine to use keyless voice chat. Start it in **Nose**. Local mode waits for about half a second of quiet, then transcribes and speaks a reply. Start talking to stop a reply, or turn that off before the call. Headphones help, since loud speakers can interrupt it too. Noise and missing language packs can affect detection. Kokoro presets here are English. Check the language of installed Windows voices before use.
 
-For OpenAI audio enter an API project key separately. Eligible ChatGPT text access does not pay for these calls. [OpenAI Live](https://developers.openai.com/api/docs/guides/voice-webrtc) can incur charges during initialization. Enter a Google key on the Nose screen for [Gemini Live](https://ai.google.dev/gemini-api/docs/live). The WebSocket client uses the key in the connection URL. Keep diagnostics and traffic traces private. Use a restricted test key. No API keys ship with this project. Calls send microphone audio and use no camera, screen feed or automation tools. Stop with the central button or leave the tab. Continuous desktop calls are capped at ten minutes.
+For OpenAI audio enter an API project key separately. Eligible ChatGPT text access does not pay for these calls. [OpenAI Live](https://developers.openai.com/api/docs/guides/voice-webrtc) can incur charges during initialization. Enter a Google key on the Nose screen for [Gemini Live](https://ai.google.dev/gemini-api/docs/live). The WebSocket client uses the key in the connection URL. Keep diagnostics and traffic traces private. Use a restricted test key. No API keys ship with this project. Calls send microphone audio and use no camera, screen feed or automation tools. To act on a window by voice, use [live mode](windows-control.md#live-mode). Stop with the central button or leave the tab. Cloud calls end at the limit you choose, ten minutes by default. Local calls have no limit. The provider may end a call earlier.
 
 ## Local tasks on Windows
 
