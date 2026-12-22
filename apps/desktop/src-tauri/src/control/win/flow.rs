@@ -1106,7 +1106,7 @@ impl Worker<'_> {
         Ok(fields.swap_remove(i))
     }
     /// Words and Enter under one consent, because both are announced together.
-    fn searching(&self, turn: u64, text: &str, chosen: Option<Item>) -> Result<Value> {
+    pub(super) fn searching(&self, turn: u64, text: &str, chosen: Option<Item>) -> Result<Value> {
         let place = self.here()?;
         let item = match chosen {
             Some(item) => item,

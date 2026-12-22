@@ -804,7 +804,7 @@ fn installed_programs_and_a_browser_page() {
             let body = if request[..size].starts_with(b"GET /next") {
                 "<title>Nosedive next</title><p>İkinci sayfa açıldı.</p>"
             } else {
-                "<title>Nosedive page</title><p>Paneller 22 derece eğim ister.</p><a href=/next>Kurulum rehberi</a> <a href=/x>Sign in</a><div role=dialog aria-label=Onay><p>Bu kaydı silmek istiyor musun?</p><button>Evet</button></div>"
+                "<title>Nosedive page</title><p>Paneller 22 derece eğim ister.</p><input placeholder=E-posta><form action=/next><input name=q role=combobox value=eski placeholder=\"Ürün, kategori veya marka ara\"></form><a href=/next>Kurulum rehberi</a> <a href=/x>Sign in</a><div role=dialog aria-label=Onay><p>Bu kaydı silmek istiyor musun?</p><button>Evet</button></div>"
             };
             let page = format!("<!doctype html><meta charset=utf-8>{body}");
             let _ = write!(
