@@ -1,5 +1,7 @@
 # Windows control
 
+[Live mode](#live-mode) takes spoken or typed commands and follows its own approval settings. Everything else on this page asks before every operation.
+
 **Use at your own risk. Only control windows you are authorized to use.** Read the [notice](../DISCLAIMER.md) before continuing. A single click can send, buy or delete something. Test on an empty disposable document, avoid credentials and check every result.
 
 The main composer continues to preview commands. To work with an actual window, open **Control** from Dry-run or Guide. Keep both the target and Nosedive visible. Move the command bar by its title if needed.
@@ -21,7 +23,7 @@ Use **Cancel**, go back or press **Escape twice within one second** to abandon p
 
 The selected window must expose a visible, enabled element owned by the same process as its top-level window. For buttons, a readable name is required. Replacement requires a writable, identified Edit control with a Value pattern. Password flags are checked before reading accessible names. Field values are never fetched. Controls, applications or protected desktops that cannot be identified are rejected. Some browsers and complex multi-process applications will be unsupported. Accessibility properties depend on the target app and cannot identify every secret.
 
-The final check compares the process, root window, control identity, role, bounds, identifier and available button label. Changed, covered and disabled controls stop the operation. There is a short race between checking a window and OS input dispatch. Do not use sensitive targets or leave this operation unattended. No model, voice transcript or MCP tool can approve or initiate this path. This build has no general keyboard injection, drag, macro replay or automatic retry.
+The final check compares the process, root window, control identity, role, bounds, identifier and available button label. Changed, covered and disabled controls stop the operation. There is a short race between checking a window and OS input dispatch. Do not use sensitive targets or leave this operation unattended. No model, voice transcript or MCP tool can approve or start this path. Live mode is separate. Outside live mode there is no keyboard injection. There is no drag, macro replay or automatic retry anywhere.
 
 ## Development verification
 
@@ -35,11 +37,52 @@ The WebView2 test checks language, provider selection, the control switch and Dr
 
 The implementation follows Microsoft's [UI Automation threading guidance](https://learn.microsoft.com/en-us/windows/win32/winauto/uiauto-threading) and checks the result of [SendInput](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-sendinput). It does not elevate privileges or bypass Windows integrity restrictions.
 
+## Live mode
+
+Open **Assistant → Live**, choose **Pick a window and start** and hold the pointer over a window for three seconds. Then talk or type. One sentence is one action in that window.
+
+| Say | What happens |
+|---|---|
+| "scroll down", "go to the top" | Moves the view |
+| "next tab", "new tab", "go back", "reload" | Browser shortcuts |
+| "press Search" | Uses the visible button, link, tab or menu item with that name |
+| "type Elif", "type Elif into Search" | Types at the cursor, or into the named field |
+| "press enter", "undo", "redo" | Sends that shortcut |
+| "open Notepad" | Starts an app from the Start menu and continues in its window |
+| "switch to Chrome" | Continues in another open window |
+| "research solar panels" | Reads the web and answers with sources |
+| "cancel" | Drops the waiting action and keeps listening |
+| "stop" | Ends everything, including the microphone |
+
+Turkish works the same way: "aşağı in", "Ara'ya bas", "Arama alanına Elif yaz", "Not Defteri'ni aç", "Chrome'a geç", "araştır: güneş paneli", "vazgeç", "dur".
+
+### What asks and what does not
+
+| Level | Examples | Default |
+|---|---|---|
+| Low | Scrolling, changing tabs | Runs at once |
+| Medium | Press, type, open, Enter, close tab | Runs after a two second countdown |
+| High | Labels such as delete, pay, send, sign in or close. Everything typed or pressed in a terminal. Enter in chat and mail apps | Needs a click on **Allow once** |
+
+The level comes from the name of the real control, never from what a model says about it. A web page can still send a form on Enter or behind a harmless label. Change each level under **Approval settings**. High can be set to a countdown, but never to run at once. A countdown pauses while you speak. A new sentence replaces the waiting action. Speech cannot answer **Allow once**.
+
+### Your mouse and keyboard
+
+By default, moving the mouse or pressing a key drops an action that is counting down. With **Work together** on, your input only delays it: Nosedive waits for a short pause, acts, and returns to your window. Double Escape and "stop" always end everything. Windows may hide key presses from Nosedive while a program running as administrator is in front.
+
+### Web research
+
+Research opens a search in your default browser. A selected Ollama model reads the page text and can only open links listed on the page, read on, go back or finish, for at most 14 steps or about six minutes. Links that sign in, buy, download or delete are skipped. While you use that browser window it waits. Pages can be wrong or try to mislead the model, so check the sources. Without a model it only opens the search.
+
+### Free speech
+
+Clear commands work with local rules. For anything else, the selected Ollama model sees your sentence, the last few turns, the app name and the names of up to 60 visible controls. It can pick one action or answer you. It can only type words that you said. Password fields and password managers are refused.
+
 ## Dock at the top of the screen
 
 Press the dock icon in the header to shrink Nosedive into a strip at the top center of the current display. Enable **Move to the top of the screen on start** in Control to do this for every task. The strip shows the current step, approvals and results. Switch between chat and control modes, or type in the field.
 
-Hold the microphone button or Ctrl+Space while the strip has focus to talk. A short tap keeps listening until the next tap. Allow the microphone once in **Voice & motion** first. In a task, speech only fills in the editable steps. With local rules "then" or "sonra" becomes `>`. Starting and every approval stay manual, and dictation is off while a step runs. A selected Ollama model answers spoken chat directly. Cloud chat waits for you to press Send.
+Hold the microphone button or the talk key to talk. A short tap keeps listening until the next tap. Allow the microphone once in **Voice & motion** first. In a task, speech only fills in the editable steps. With local rules "then" or "sonra" becomes `>`. Starting and every approval stay manual, and dictation is off while a step runs. A selected Ollama model answers spoken chat directly. Cloud chat waits for you to press Send.
 
 Collapse the strip to free more space. It covers the top center of the display, so use the full window for targets underneath it. Double Escape stops the task and keeps the strip open.
 

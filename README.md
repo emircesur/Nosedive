@@ -33,6 +33,14 @@ press Start > check Continue | type Elif > press Save > check Continue
 
 `>` separates steps, `|` moves to the next window and `check` looks for a visible button at the end.
 
+## Talk to a window
+
+<p align="center"><img src="docs/media/live-en.png" alt="Live mode counting down, asking for approval and answering a research question" width="820"></p>
+
+Open **Live**, pick a window and speak or type: "scroll down", "press Search", "type Elif", "research solar panels". Scrolling runs at once. Pressing and typing wait two seconds, so you can say "stop". Delete, pay and send always ask. You can change each level.
+
+Move the mouse and Nosedive lets go. Prefer to keep working next to it? Turn on **Work together**. [All commands and settings](docs/windows-control.md#live-mode).
+
 ## Dock it to the top
 
 <p align="center"><img src="docs/media/dock-en.png" alt="The top dock during a review and during a chat" width="820"></p>
@@ -43,10 +51,11 @@ Dock Nosedive to the top of the screen while a task runs. Type there, or hold th
 
 | | |
 |---|---|
-| **Runs reviewed tasks** | Up to six windows with six actions each. Every action needs its own approval. |
+| **Acts while you talk** | Live mode presses, types, scrolls, opens apps and researches the web in the window you picked. |
+| **Runs reviewed tasks** | Up to six windows with six actions each. Every action in a task needs its own approval. |
 | **Understands Turkish and English** | Local rules handle everyday commands without a model or an account. |
 | **Chats on your terms** | Local models through Ollama, or ChatGPT, Claude, DeepSeek and MiMo when you choose them. |
-| **Listens and speaks** | Hold to talk with a local Whisper server, or opt in to a cloud voice. |
+| **Listens and speaks** | Hold a key in any window to talk, and interrupt replies by speaking. Local Whisper, or an optional cloud voice. |
 | **Has a team** | Nose, Dash, Pip, Sage, Poppy, Echo and the bots you design, each with its own notes and schedule. |
 | **Connects to other tools** | MCP server with synthetic previews, an Android companion over USB and a small VPS worker. |
 
@@ -70,6 +79,8 @@ For private chat, start [Ollama](https://ollama.com) and pick a model in **Setti
 
 ## You stay in control
 
+A task asks before each step:
+
 ```mermaid
 flowchart LR
   A[Type or say it] --> B[Pick the window]
@@ -81,8 +92,8 @@ flowchart LR
   D -- "No, or 15 s" --> G[Stop]
 ```
 
-- **One approval, one action.** An approval expires after 15 seconds and is never reused.
-- **Escape twice stops** any pending step. A finished click cannot be undone.
+- **One approval, one action.** Outside live mode every action asks. An approval is never reused.
+- **Escape twice stops everything**, from any window. A finished click cannot be undone.
 - **Password fields are refused.** Multi-step tasks also skip buttons labeled delete, pay or send, in both languages.
 - **Local by default.** Text goes to a cloud service only after you select that route.
 

@@ -14,7 +14,11 @@ use windows_sys::{
 };
 
 static CLICKS: AtomicUsize = AtomicUsize::new(0);
+static WHEELS: AtomicUsize = AtomicUsize::new(0);
 unsafe extern "system" fn proc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LRESULT {
+    if msg == WM_MOUSEWHEEL {
+        WHEELS.fetch_add(1, Ordering::SeqCst);
+    }
     if msg == WM_COMMAND && w == 103 {
         CLICKS.fetch_add(1, Ordering::SeqCst);
         // SAFETY: WM_COMMAND from the test-owned button.
@@ -477,6 +481,23 @@ fn live_session() {
     assert_eq!(last(&log), ("done", ""), "{log:?}");
     thread::sleep(Duration::from_millis(150));
     assert_ne!(edit_value(&ui), typed);
+}
+
+#[test]
+#[ignore = "Turns the wheel over a disposable form and opens one Windows accessory."]
+fn scrolling_and_opening() {
+    let ui = fixture();
+    WHEELS.store(0, Ordering::SeqCst);
+    // SAFETY: parks the test desktop's pointer away from the form.
+    unsafe { SetCursorPos(700, 600) };
+    let log = live(&ui, &rules("now"), &["aşağı in"]);
+    assert_eq!(last(&log), ("done", ""), "{log:?}");
+    thread::sleep(Duration::from_millis(200));
+    assert!(WHEELS.load(Ordering::SeqCst) > 0);
+    let at = cursor().unwrap();
+    assert_eq!((at.x, at.y), (700, 600), "the pointer goes back");
+    drop(ui);
+    flow::test_launch();
 }
 
 #[test]

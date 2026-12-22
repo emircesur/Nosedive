@@ -33,6 +33,14 @@ bas Başlat > doğrula Continue | yaz Elif > bas Kaydet > doğrula Continue
 
 `>` adımları ayırır, `|` sonraki pencereye geçer, sondaki `doğrula` görünür bir düğme arar.
 
+## Pencereyle konuş
+
+<p align="center"><img src="docs/media/live-tr.png" alt="Canlı mod geri sayarken, onay isterken ve araştırma sorusunu yanıtlarken" width="820"></p>
+
+**Canlı** bölümünü aç, bir pencere seç, sonra konuş ya da yaz: "aşağı in", "Ara'ya bas", "Elif yaz", "araştır: güneş paneli". Kaydırma hemen olur. Basma ve yazma iki saniye bekler, o sırada "dur" diyebilirsin. Sil, öde ve gönder her zaman sorar. Hepsini ayarlardan değiştirebilirsin.
+
+Fareyi oynattığında Nosedive bekleyen işlemi bırakır. Yan yana çalışmak istersen **Birlikte çalış** seçeneğini aç. [Bütün komutlar ve ayarlar](docs/windows-control.md#live-mode).
+
 ## Ekranın üstüne sabitle
 
 <p align="center"><img src="docs/media/dock-tr.png" alt="Üst panel, onay ve sohbet sırasında" width="820"></p>
@@ -43,10 +51,11 @@ Görev sürerken Nosedive'ı ekranın üstüne sabitle. Oradan yaz ya da mikrofo
 
 | | |
 |---|---|
-| **Onaylı görev çalıştırır** | En fazla altı pencere, her birinde altı işlem. Her işlem ayrı onay ister. |
+| **Sen konuşurken yapar** | Canlı mod seçtiğin pencerede basar, yazar, kaydırır, uygulama açar ve internette araştırır. |
+| **Onaylı görev çalıştırır** | En fazla altı pencere, her birinde altı işlem. Görevde her işlem ayrı onay ister. |
 | **Türkçe ve İngilizce anlar** | Yerel kurallar günlük komutları model ve hesap olmadan işler. |
 | **İstediğin modelle sohbet eder** | Ollama ile yerel modeller, istersen ChatGPT, Claude, DeepSeek ve MiMo. |
-| **Dinler ve konuşur** | Yerel Whisper sunucusuyla bas konuş, istersen bulut sesi. |
+| **Dinler ve konuşur** | Her pencerede bas konuş tuşu, konuşarak söz kesme. Yerel Whisper veya istersen bulut sesi. |
 | **Ekibi vardır** | Nose, Dash, Pip, Sage, Poppy, Echo ve kendi tasarladığın botlar. Her birinin notları ve takvimi ayrıdır. |
 | **Başka araçlara bağlanır** | Örnek veriyle önizleme sunan MCP sunucusu, USB ile Android uygulaması ve küçük bir VPS işçisi. |
 
@@ -76,6 +85,8 @@ Yerel sohbet için [Ollama](https://ollama.com)'yı başlat ve **Ayarlar → Oll
 
 ## Kontrol sende
 
+Görev her adımdan önce sorar:
+
 ```mermaid
 flowchart LR
   A[Yaz veya söyle] --> B[Pencereyi seç]
@@ -87,8 +98,8 @@ flowchart LR
   D -- "Hayır veya 15 sn" --> G[Dur]
 ```
 
-- **Bir onay, bir işlem.** Onay 15 saniyede düşer ve tekrar kullanılmaz.
-- **İki kez Esc** bekleyen adımı durdurur. Yapılmış bir tıklama geri alınamaz.
+- **Bir onay, bir işlem.** Canlı mod dışında her işlem sorar. Onay tekrar kullanılmaz.
+- **İki kez Esc**, hangi pencerede olursan ol her şeyi durdurur. Yapılmış bir tıklama geri alınamaz.
 - **Şifre alanları reddedilir.** Çok adımlı görevler sil, öde ve gönder gibi düğmeleri de iki dilde atlar.
 - **Varsayılan yerel.** Metin, sen bir bulut hizmeti seçmeden buluta gitmez.
 

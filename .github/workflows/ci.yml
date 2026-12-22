@@ -69,3 +69,4 @@ jobs:
           cargo test --manifest-path apps/desktop/src-tauri/Cargo.toml --locked --
           --ignored --nocapture --test-threads=1
           isolated_controls changing_window live_session moving_the_mouse installed_programs
+          scrolling_and_opening stop_and_talk

@@ -211,4 +211,55 @@ mod win {
         // Give the old registration time to end before a new one is made.
         std::thread::sleep(Duration::from_millis(40));
     }
+
+    #[cfg(test)]
+    fn tap(key: u16, hold: u64) {
+        for flags in [0, KEYEVENTF_KEYUP] {
+            let event = INPUT {
+                r#type: INPUT_KEYBOARD,
+                Anonymous: INPUT_0 {
+                    ki: KEYBDINPUT {
+                        wVk: key,
+                        dwFlags: flags,
+                        ..Default::default()
+                    },
+                },
+            };
+            // SAFETY: one initialized event for the test desktop.
+            unsafe { SendInput(1, &event, size_of::<INPUT>() as i32) };
+            thread::sleep(Duration::from_millis(hold));
+        }
+    }
+    #[test]
+    #[ignore = "Presses Escape and F9 on the test desktop."]
+    fn stop_and_talk_work_without_a_window() {
+        let armed = std::sync::Arc::new(AtomicBool::new(false));
+        let (stop, stops) = mpsc::channel();
+        let flag = armed.clone();
+        let watcher = thread::spawn(move || watch(&flag, || stop.send(()).unwrap()));
+        let double = || {
+            tap(VK_ESCAPE, 60);
+            tap(VK_ESCAPE, 60);
+        };
+        double();
+        assert!(stops.recv_timeout(Duration::from_millis(400)).is_err());
+        armed.store(true, Ordering::Release);
+        watcher.thread().unpark();
+        thread::sleep(Duration::from_millis(50));
+        tap(VK_ESCAPE, 60);
+        assert!(stops.recv_timeout(Duration::from_millis(1300)).is_err());
+        double();
+        stops.recv_timeout(Duration::from_millis(400)).unwrap();
+
+        let (event, events) = mpsc::channel();
+        let id = register("f9", move |down| event.send(down).unwrap()).unwrap();
+        assert_eq!(register("f9", |_| {}), Err("taken"));
+        tap(VK_F9, 250);
+        let wait = Duration::from_millis(800);
+        assert_eq!(events.recv_timeout(wait), Ok(true));
+        assert_eq!(events.recv_timeout(wait), Ok(false));
+        end(id);
+        let again = register("f9", |_| {}).unwrap();
+        end(again);
+    }
 }

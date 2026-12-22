@@ -1022,3 +1022,34 @@ pub(super) fn test_reading(client: IUIAutomation2) {
     assert!(spoken::browser(&worker.here().unwrap().app));
     super::research::test_follow(&worker, turn);
 }
+/// Starts one accessory from the Start menu list and closes its window again.
+#[cfg(test)]
+pub(super) fn test_launch() {
+    let list = programs().unwrap();
+    let (name, id) = ["Notepad", "Paint", "Character Map", "WordPad"]
+        .iter()
+        .find_map(|n| list.iter().find(|p| p.0 == *n))
+        .expect("a Windows accessory");
+    eprintln!("Opening {name}");
+    let before = windows_in_order();
+    launch(id.clone()).unwrap();
+    let start = Instant::now();
+    let opened = loop {
+        let fresh = windows_in_order()
+            .into_iter()
+            .find(|h| !before.contains(h) && title(*h).contains(name.as_str()));
+        if let Some(hwnd) = fresh {
+            break hwnd;
+        }
+        assert!(start.elapsed() < Duration::from_secs(20), "no window");
+        thread::sleep(Duration::from_millis(100));
+    };
+    // The same lookup that "switch to" uses, before its test-only ownership check.
+    let names = [title(opened)];
+    assert_eq!(
+        spoken::matching(name, names.iter().map(String::as_str)),
+        Ok(0)
+    );
+    // SAFETY: asks the window this test opened to close.
+    unsafe { PostMessageW(opened, WM_CLOSE, 0, 0) };
+}

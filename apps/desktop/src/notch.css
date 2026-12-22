@@ -28,7 +28,7 @@ main[data-notch="true"] > aside {
   font-size: 12.5px;
   padding: 0 16px 12px;
 }
-.notch button:not(:disabled):hover {
+.notch button:not(:disabled, .primary):hover {
   background-color: #ffffff1c;
 }
 .notchBar {

@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.3.0
+
+Talk to one window and watch it happen. Windows x64, unsigned preview.
+
+### New
+
+- **Live mode.** Pick a window, then say or type things like "scroll down", "press Search", "type Elif" or "open Notepad". English and Turkish. The strip shows what was heard, what comes next and what was done.
+- **You choose how it asks.** Scrolling and tab changes run at once. Pressing, typing and opening count down for two seconds. Delete, pay and send ask every time. Each level can be changed.
+- **Your hands win.** Moving the mouse or pressing a key drops a waiting action. Turn on "Work together" to keep using the computer while it works.
+- **Web research.** Give it a topic. With a local model it opens links in your browser, reads them and answers with sources, without asking at every step. It never signs in, buys, downloads or types on pages.
+- **Stop from anywhere.** Double Escape works in every window while Nosedive is active and ends the task, microphone, speech and reply together. So does saying "stop" or "dur" in live mode and local calls.
+- **Talk key.** Hold Ctrl+Space, Ctrl+Alt+Space or F9 in any window while the microphone is allowed.
+- **Interrupt it.** Start talking and a local voice reply stops.
+- Local voice calls have no time limit. Paid cloud calls show a timer and end at a limit you choose.
+- Optional activity history, stored only on your computer.
+
+### Before you start
+
+Live mode can press and type without a click from you. Try it on an empty document first, and read the [risk notice](https://github.com/emircesur/Nosedive/blob/main/DISCLAIMER.md). Speech needs a local Whisper server or an OpenAI key. Free speech and research answers need a model in Ollama. This build has no installer or code signature, so Windows SmartScreen may warn. Compare the ZIP with the `.sha256` file, extract the whole folder and run `nosedive-desktop.exe`. WebView2 is required.
+
 ## 0.2.0
 
 The first packaged release. Windows x64, unsigned preview.
