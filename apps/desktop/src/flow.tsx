@@ -257,6 +257,7 @@ export function Flow({
     deeds(parsed<unknown>(localStorage.liveHistory, [])),
   );
   const [since, began] = useState(0);
+  const [whole, spread] = useState(false);
   const [saved, store] = useState<Routine[]>(() =>
     routines(parsed<unknown>(localStorage.liveRoutines, [])),
   );
@@ -314,8 +315,7 @@ export function Flow({
       enter("on");
       const app = (e.app ?? "").replace(/\.exe$/i, "");
       locate({ app, title: e.title ?? "" });
-      remember(app);
-      met.last = app;
+      if (app) remember((met.last = app));
       if (e.app) met.programs.add(e.app.toLowerCase());
       if (first.current) {
         const line = first.current;
@@ -362,7 +362,8 @@ export function Flow({
     transcribe(false);
     onActive(false);
   }
-  async function start(from: "pick" | "resume" | "front" = "pick", say = "") {
+  /** "front" works on the whole computer, the others stay in one window. */
+  async function start(from: "pick" | "resume" | "front", say = "") {
     if (live.current) return;
     live.current = true;
     const mine = ++run.current;
@@ -376,6 +377,8 @@ export function Flow({
     awake.current = Date.now() + AWAKE;
     if (from === "pick") enter("picking");
     else enter("on");
+    spread(from === "front");
+    if (from === "front") locate({ app: "", title: "" });
     onActive(true);
     const progress = new Channel<Event>();
     progress.onmessage = (e) => {
@@ -391,6 +394,7 @@ export function Flow({
           seconds: setup.seconds,
           engine: setup.engine,
           together: setup.together,
+          everywhere: from === "front",
           voice: setup.voice,
           notes: setup.notes,
           apps: setup.apps,
@@ -857,8 +861,8 @@ export function Flow({
     <>
       <p>
         {tr
-          ? "Bir pencere seç, sonra konuş ya da yaz. Başka pencereye geçmek için “Chrome'a geç” de."
-          : "Pick a window, then talk or type. Say “switch to Chrome” to move to another one."}
+          ? "Başlat, sonra konuş ya da yaz. Önde hangi pencere varsa orada çalışır. İstersen tek bir pencereyle sınırla."
+          : "Start, then talk or type. It works in whichever window is in front. You can also limit it to one window."}
       </p>
       <p className="samples">
         {(tr
@@ -909,8 +913,11 @@ export function Flow({
             : "Choose a local model in Settings → Ollama for free speech and research answers. Without one, only explicit commands work."}
         </p>
       )}
-      <button className="primary" onClick={() => void start()}>
-        {tr ? "Pencere seç ve başla" : "Pick a window and start"}
+      <button className="primary" onClick={() => void start("front")}>
+        {tr ? "Bütün bilgisayarda başla" : "Start on the whole computer"}
+      </button>
+      <button className="small" onClick={() => void start("pick")}>
+        {tr ? "Tek pencere seç" : "Pick one window"}
       </button>
       {previous && (
         <button className="small" onClick={() => void start("resume")}>
@@ -928,9 +935,13 @@ export function Flow({
             ? tr
               ? "3 saniye"
               : "3 seconds"
-            : !place.app
-              ? "…"
-              : place.app + (place.title ? " · " + place.title : "")}
+            : [
+                whole && (tr ? "Bütün bilgisayar" : "Whole computer"),
+                place.app,
+                place.title,
+              ]
+                .filter(Boolean)
+                .join(" · ") || "…"}
         </span>
         {cloud && listening && (
           <span className="elapsed">{clock(Date.now() - since)}</span>

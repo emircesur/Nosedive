@@ -604,6 +604,8 @@ pub(super) struct Worker<'a> {
     /// The last answer with its topic and sources.
     pub(super) answer: Option<(String, String, Vec<Value>)>,
     done: Option<Done>,
+    /// Why there is no window right now.
+    blocked: &'static str,
 }
 /// What the last action was, for "undo".
 struct Done {
@@ -632,9 +634,25 @@ pub struct Setup {
 
 impl Worker<'_> {
     pub(super) fn here(&self) -> Result<&Place> {
-        let place = self.place.as_ref().ok_or("closed")?;
+        let place = self.place.as_ref().ok_or(self.blocked)?;
         place.alive()?;
         Ok(place)
+    }
+    /// In whole computer mode, each command goes to the window in front at that moment.
+    fn follow(&mut self) -> Result<()> {
+        if !self.policy.everywhere {
+            return Ok(());
+        }
+        match frontmost() {
+            Ok(place) if self.place.as_ref() == Some(&place) => Ok(()),
+            Ok(place) => self.attach(place),
+            // A password manager or an empty desktop. Opening and switching still work.
+            Err(reason) => {
+                self.place = None;
+                self.blocked = reason;
+                (self.progress)(json!({"state":"window","app":"","title":""}))
+            }
+        }
     }
     pub(super) fn attach(&mut self, place: Place) -> Result<()> {
         (self.progress)(json!({"state":"window","app":place.app,"title":title(place.window())}))?;
@@ -985,6 +1003,10 @@ impl Worker<'_> {
     }
     /// Act and remember enough to reverse it once.
     fn perform(&mut self, turn: u64, intent: Intent, chosen: Option<Item>) -> Result<Value> {
+        self.follow()?;
+        self.perform_here(turn, intent, chosen)
+    }
+    fn perform_here(&mut self, turn: u64, intent: Intent, chosen: Option<Item>) -> Result<Value> {
         let before = self.place.clone();
         let what = self.act(turn, intent.clone(), chosen)?;
         self.done = match intent {
@@ -1084,6 +1106,7 @@ impl Worker<'_> {
             return Err("unknown");
         };
         (self.progress)(json!({"state":"thinking"}))?;
+        self.follow()?;
         let (app, mut items) = match self.here() {
             Ok(place) => (
                 place.app.clone(),
@@ -1108,7 +1131,8 @@ impl Worker<'_> {
             }
             Choice::Act(intent, i) => {
                 let item = i.map(|i| items.swap_remove(i));
-                self.perform(turn, intent, item).map(Some)
+                // The chosen control belongs to the window that was described.
+                self.perform_here(turn, intent, item).map(Some)
             }
         }
     }
@@ -1129,10 +1153,12 @@ pub(in crate::control) fn converse(
     uia(unsafe { client.SetTransactionTimeout(4000) })?;
     let send = |event: Value| progress.send(event).map_err(|_| "stopped");
     let place = match setup.start {
-        Start::Front => frontmost()?,
+        // The first command looks for the window itself.
+        Start::Front if setup.policy.everywhere => None,
+        Start::Front => Some(frontmost()?),
         Start::Resume(Some(place)) => {
             place.alive()?;
-            place
+            Some(place)
         }
         Start::Pick | Start::Resume(None) => {
             send(json!({"state":"picking"}))?;
@@ -1141,7 +1167,7 @@ pub(in crate::control) fn converse(
                 session.current(0)?;
                 thread::sleep(Duration::from_millis(15));
             }
-            Place::of(root(cursor()?)?)?
+            Some(Place::of(root(cursor()?)?)?)
         }
     };
     let mut worker = Worker {
@@ -1156,13 +1182,19 @@ pub(in crate::control) fn converse(
         folder: setup.folder,
         answer: None,
         done: None,
+        blocked: "closed",
     };
-    worker.attach(place)?;
+    match place {
+        Some(place) => worker.attach(place)?,
+        None => send(json!({"state":"window","app":"","title":""}))?,
+    }
     serve(&mut worker, memory)
 }
 fn serve(worker: &mut Worker<'_>, memory: &Mutex<Option<Place>>) -> Result<()> {
     loop {
-        if let Ok(mut last) = memory.lock() {
+        if worker.place.is_some()
+            && let Ok(mut last) = memory.lock()
+        {
             last.clone_from(&worker.place);
         }
         let Some(heard) = worker.session.next(Duration::from_secs(1)) else {
@@ -1204,6 +1236,7 @@ pub(super) fn test_worker<'a>(
         folder: Some(std::env::temp_dir()),
         answer: None,
         done: None,
+        blocked: "closed",
     }
 }
 #[cfg(test)]

@@ -37,7 +37,7 @@ press Start > check Continue | type Elif > press Save > check Continue
 
 <p align="center"><img src="docs/media/live-en.png" alt="Live mode counting down, asking for approval and answering a research question" width="820"></p>
 
-Open **Live**, pick a window and speak or type: "scroll down", "press Search", "type Elif", "research solar panels". Scrolling runs at once. Pressing and typing wait two seconds, so you can say "stop". Sending asks first. You can change this, also per app. **Deleting and paying always ask.**
+Open **Live**, start it on the whole computer or in one window, and speak or type: "scroll down", "press Search", "type Elif", "research solar panels". Scrolling runs at once. Pressing and typing wait two seconds, so you can say "stop". Sending asks first. You can change this, also per app. **Deleting and paying always ask.**
 
 Approve with a click or by voice. Say "Hey Nose" to start without touching anything, run saved steps with one sentence, say "undo" to take the last one back, and keep research answers as notes.
 
@@ -53,7 +53,7 @@ Dock Nosedive to the top of the screen while a task runs. Type there, or hold th
 
 | | |
 |---|---|
-| **Acts while you talk** | Live mode presses, types, scrolls, opens apps and researches the web in the window you picked. |
+| **Acts while you talk** | Live mode presses, types, scrolls, opens apps and researches the web, on the whole computer or in one window. |
 | **Runs reviewed tasks** | Up to six windows with six actions each. Every action in a task needs its own approval. |
 | **Understands Turkish and English** | Local rules handle everyday commands without a model or an account. |
 | **Chats on your terms** | Local models through Ollama, or ChatGPT, Claude, DeepSeek and MiMo when you choose them. |

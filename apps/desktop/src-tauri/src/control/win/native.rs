@@ -432,7 +432,10 @@ fn live(ui: &Fixture, policy: &Value, sentences: &[&str]) -> Vec<Value> {
     };
     let place = flow::Place::of(ui.owner).unwrap();
     let mut worker = flow::test_worker(client, &session, &policy, &progress);
-    worker.attach(place).unwrap();
+    // Whole computer mode has to find the window by itself.
+    if !policy.everywhere {
+        worker.attach(place).unwrap();
+    }
     for sentence in sentences {
         session.say(sentence, false, true).unwrap();
         flow::test_turn(&mut worker);
@@ -441,7 +444,7 @@ fn live(ui: &Fixture, policy: &Value, sentences: &[&str]) -> Vec<Value> {
     log.into_inner().unwrap()
 }
 fn rules(medium: &str) -> Value {
-    json!({"low":"now","medium":medium,"high":"ask","research":"now","seconds":1,"engine":"duckduckgo","together":false,"voice":true,"notes":false,"apps":[]})
+    json!({"low":"now","medium":medium,"high":"ask","research":"now","seconds":1,"engine":"duckduckgo","together":false,"everywhere":false,"voice":true,"notes":false,"apps":[]})
 }
 fn last(log: &[Value]) -> (&str, &str) {
     let e = log.last().unwrap();
@@ -506,6 +509,17 @@ fn live_session() {
         SetWindowTextW(ui.button, w!("Nosedive test button"));
         SetWindowTextW(ui.owner, w!("Nosedive test"));
     }
+    CLICKS.store(0, Ordering::SeqCst);
+    let mut whole = rules("now");
+    whole["everywhere"] = json!(true);
+    let log = live(&ui, &whole, &["Nosedive test button'a bas"]);
+    assert_eq!(
+        (log[0]["state"].as_str(), last(&log)),
+        (Some("window"), ("done", "")),
+        "{log:?}"
+    );
+    thread::sleep(Duration::from_millis(150));
+    assert_eq!(CLICKS.load(Ordering::SeqCst), 1);
     CLICKS.store(0, Ordering::SeqCst);
     let log = live(&ui, &rules("now"), &["deneme rutinini çalıştır"]);
     let steps = log.iter().filter(|e| e["state"] == "routine").count();

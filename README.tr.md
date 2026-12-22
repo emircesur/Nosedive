@@ -37,7 +37,7 @@ bas Başlat > doğrula Continue | yaz Elif > bas Kaydet > doğrula Continue
 
 <p align="center"><img src="docs/media/live-tr.png" alt="Canlı mod geri sayarken, onay isterken ve araştırma sorusunu yanıtlarken" width="820"></p>
 
-**Canlı** bölümünü aç, bir pencere seç, sonra konuş ya da yaz: "aşağı in", "Ara'ya bas", "Elif yaz", "araştır: güneş paneli". Kaydırma hemen olur. Basma ve yazma iki saniye bekler, o sırada "dur" diyebilirsin. Gönderme önce sorar. Bunları genel olarak veya uygulama başına değiştirebilirsin. **Silme ve ödeme her zaman sorar.**
+**Canlı** bölümünü aç, bütün bilgisayarda ya da tek pencerede başlat, sonra konuş ya da yaz: "aşağı in", "Ara'ya bas", "Elif yaz", "araştır: güneş paneli". Kaydırma hemen olur. Basma ve yazma iki saniye bekler, o sırada "dur" diyebilirsin. Gönderme önce sorar. Bunları genel olarak veya uygulama başına değiştirebilirsin. **Silme ve ödeme her zaman sorar.**
 
 Onayı tıklayarak ya da sesle ver. Hiç dokunmadan başlamak için "Hey Nose" de, kayıtlı adımları tek cümleyle çalıştır, son işlemi "geri al" ile topla, araştırma yanıtlarını not olarak sakla.
 
@@ -53,7 +53,7 @@ Görev sürerken Nosedive'ı ekranın üstüne sabitle. Oradan yaz ya da mikrofo
 
 | | |
 |---|---|
-| **Sen konuşurken yapar** | Canlı mod seçtiğin pencerede basar, yazar, kaydırır, uygulama açar ve internette araştırır. |
+| **Sen konuşurken yapar** | Canlı mod bütün bilgisayarda ya da tek pencerede basar, yazar, kaydırır, uygulama açar ve internette araştırır. |
 | **Onaylı görev çalıştırır** | En fazla altı pencere, her birinde altı işlem. Görevde her işlem ayrı onay ister. |
 | **Türkçe ve İngilizce anlar** | Yerel kurallar günlük komutları model ve hesap olmadan işler. |
 | **İstediğin modelle sohbet eder** | Ollama ile yerel modeller, istersen ChatGPT, Claude, DeepSeek ve MiMo. |

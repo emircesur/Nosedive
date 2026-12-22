@@ -764,6 +764,8 @@ pub struct Policy {
     pub engine: &'static str,
     /// The person keeps working. Their input delays an action instead of dropping it.
     pub together: bool,
+    /// Follow the window in front instead of staying in one.
+    pub everywhere: bool,
     /// Spoken words may answer a question. Typing and clicking always can.
     pub voice: bool,
     /// Every research answer is also saved as a file.
@@ -781,6 +783,7 @@ impl Default for Policy {
             research: Gate::Now,
             engine: "duckduckgo",
             together: false,
+            everywhere: false,
             voice: true,
             notes: false,
             apps: Vec::new(),
@@ -817,6 +820,7 @@ impl Policy {
             high: rule(&raw["high"])?,
             research: rule(&raw["research"])?,
             together: flag("together")?,
+            everywhere: flag("everywhere")?,
             voice: flag("voice")?,
             notes: flag("notes")?,
             apps,
@@ -1115,7 +1119,7 @@ mod tests {
         assert!(off_limits("KeePassXC.exe") && !off_limits("notepad.exe"));
     }
     fn loose() -> Value {
-        json!({"low":"now","medium":"now","high":"now","research":"now","seconds":1,"engine":"bing","together":true,"voice":true,"notes":false,
+        json!({"low":"now","medium":"now","high":"now","research":"now","seconds":1,"engine":"bing","together":true,"everywhere":true,"voice":true,"notes":false,
             "apps":[{"app":"Shop.exe","rule":"now"},{"app":"mail.exe","rule":"ask"}]})
     }
     #[test]
@@ -1170,13 +1174,14 @@ mod tests {
     }
     #[test]
     fn damaged_settings_are_refused() {
-        let raw = json!({"low":"now","medium":"countdown","high":"ask","research":"now","seconds":2,"engine":"duckduckgo","together":false,"voice":true,"notes":false,"apps":[]});
+        let raw = json!({"low":"now","medium":"countdown","high":"ask","research":"now","seconds":2,"engine":"duckduckgo","together":false,"everywhere":false,"voice":true,"notes":false,"apps":[]});
         assert_eq!(Policy::read(&raw), Ok(Policy::default()));
         for (key, bad) in [
             ("low", json!("yes")),
             ("high", json!(null)),
             ("seconds", json!(0)),
             ("together", json!("yes")),
+            ("everywhere", json!(1)),
             ("voice", json!(null)),
             ("engine", json!("https://evil.example")),
             ("apps", json!(null)),

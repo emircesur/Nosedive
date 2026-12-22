@@ -2,11 +2,11 @@
 
 ## 0.3.0
 
-Talk to one window and watch it happen. Windows x64, unsigned preview.
+Talk to your computer and watch it happen. Windows x64, unsigned preview.
 
 ### New
 
-- **Live mode.** Pick a window, then say or type things like "scroll down", "press Search", "type Elif" or "open Notepad". English and Turkish. The strip shows what was heard, what comes next and what was done.
+- **Live mode.** Start it on the whole computer or in one window, then say or type things like "scroll down", "press Search", "type Elif" or "open Notepad". English and Turkish. The strip shows what was heard, what comes next and what was done.
 - **You choose how it asks.** Scrolling and tab changes run at once. Pressing, typing and opening count down for two seconds. Sending and signing in ask. Each level can be changed, also per app. Deleting and paying always ask, and no setting turns that off.
 - **Your hands win.** Moving the mouse or pressing a key drops a waiting action. Turn on "Work together" to keep using the computer while it works.
 - **Approve by voice.** Say "allow", or "allow delete" when something is deleted or paid.

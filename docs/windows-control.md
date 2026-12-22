@@ -39,7 +39,12 @@ The implementation follows Microsoft's [UI Automation threading guidance](https:
 
 ## Live mode
 
-Open **Assistant → Live**, choose **Pick a window and start** and hold the pointer over a window for three seconds. Then talk or type. One sentence is one action in that window.
+Open **Assistant → Live** and choose where it works:
+
+- **Start on the whole computer** uses whichever window is in front when you give a command. Switch windows and it follows. The strip shows the current one.
+- **Pick one window** stays in the window you hold the pointer over for three seconds, until you say "switch to" or "open".
+
+Then talk or type. One sentence is one action. The desktop itself and password managers are left out.
 
 | Say | What happens |
 |---|---|
