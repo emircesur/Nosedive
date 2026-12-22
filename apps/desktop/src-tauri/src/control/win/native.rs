@@ -399,3 +399,161 @@ fn record_dive() {
     )
     .unwrap();
 }
+
+/// Live mode against the same disposable form. Consent, typing and pressing are real,
+/// and the typed text goes through the real keyboard input of the test desktop.
+fn live(ui: &Fixture, policy: &Value, sentences: &[&str]) -> Vec<Value> {
+    use crate::control::{session::Session, spoken::Policy};
+    let apartment = Apartment::open().unwrap();
+    let client = apartment.client().unwrap();
+    let session = Session::default();
+    let policy = Policy::read(policy).unwrap();
+    let log = std::sync::Mutex::new(Vec::new());
+    let progress = |event: Value| {
+        eprintln!("{event}");
+        // Only the fixture's harmless button may be approved here.
+        if event["state"] == "pending" && event["risk"] == "high" {
+            session.approve(event["token"].as_str().unwrap()).unwrap();
+        }
+        log.lock().unwrap().push(event);
+        Ok(())
+    };
+    let place = flow::Place::of(ui.owner).unwrap();
+    let mut worker = flow::test_worker(client, &session, &policy, &progress);
+    worker.attach(place).unwrap();
+    for sentence in sentences {
+        session.say(sentence).unwrap();
+        flow::test_turn(&mut worker);
+    }
+    drop(worker);
+    log.into_inner().unwrap()
+}
+fn rules(medium: &str) -> Value {
+    json!({"low":"now","medium":medium,"high":"ask","research":"now","seconds":1,"engine":"duckduckgo","together":false})
+}
+fn last(log: &[Value]) -> (&str, &str) {
+    let e = log.last().unwrap();
+    (
+        e["state"].as_str().unwrap(),
+        e["reason"].as_str().unwrap_or(""),
+    )
+}
+
+#[test]
+#[ignore = "Types into a disposable Win32 form with real keyboard input. Needs an idle desktop."]
+fn live_session() {
+    let ui = fixture();
+    let log = live(&ui, &rules("countdown"), &["Nosedive test button'a bas"]);
+    assert_eq!(last(&log), ("done", ""), "{log:?}");
+    let waiting = log.iter().find(|e| e["state"] == "pending").unwrap();
+    assert_eq!(waiting["ms"], 1000);
+    thread::sleep(Duration::from_millis(150));
+    assert_eq!(CLICKS.load(Ordering::SeqCst), 1);
+
+    // A sensitive name asks even when everything else runs at once.
+    // SAFETY: changes only the fixture control.
+    unsafe { SetWindowTextW(ui.button, w!("Gönder")) };
+    let log = live(&ui, &rules("now"), &["gönder düğmesine bas"]);
+    let asked = log.iter().find(|e| e["state"] == "pending").unwrap();
+    assert_eq!(
+        (asked["risk"].as_str(), asked["ms"].is_null()),
+        (Some("high"), true)
+    );
+    assert_eq!(last(&log), ("done", ""));
+
+    let log = live(&ui, &rules("now"), &["Yazdır'a bas"]);
+    assert_eq!(last(&log), ("failed", "notfound"));
+
+    let log = live(&ui, &rules("now"), &["Türkçe ığüşöç yaz"]);
+    assert_eq!(last(&log), ("done", ""), "{log:?}");
+    thread::sleep(Duration::from_millis(150));
+    assert!(
+        edit_value(&ui).contains("Türkçe ığüşöç"),
+        "{}",
+        edit_value(&ui)
+    );
+    let typed = edit_value(&ui);
+    let log = live(&ui, &rules("now"), &["geri al"]);
+    assert_eq!(last(&log), ("done", ""), "{log:?}");
+    thread::sleep(Duration::from_millis(150));
+    assert_ne!(edit_value(&ui), typed);
+}
+
+#[test]
+#[ignore = "Moves the real pointer of the test desktop."]
+fn moving_the_mouse_takes_over() {
+    let ui = fixture();
+    let nudge = thread::spawn(|| {
+        thread::sleep(Duration::from_millis(500));
+        // SAFETY: relative movement of the test desktop's pointer.
+        unsafe {
+            let step = [mouse(MOUSEEVENTF_MOVE, 90, 60, 0)];
+            SendInput(1, step.as_ptr(), size_of::<INPUT>() as i32);
+        }
+    });
+    let log = live(&ui, &rules("countdown"), &["Nosedive test button'a bas"]);
+    nudge.join().unwrap();
+    assert_eq!(last(&log), ("failed", "takeover"), "{log:?}");
+    assert_eq!(CLICKS.load(Ordering::SeqCst), 0);
+    let mut shared = rules("countdown");
+    shared["together"] = json!(true);
+    let nudge = thread::spawn(|| {
+        thread::sleep(Duration::from_millis(500));
+        // SAFETY: as above.
+        unsafe {
+            let step = [mouse(MOUSEEVENTF_MOVE, -90, -60, 0)];
+            SendInput(1, step.as_ptr(), size_of::<INPUT>() as i32);
+        }
+    });
+    let log = live(&ui, &shared, &["Nosedive test button'a bas"]);
+    nudge.join().unwrap();
+    assert_eq!(last(&log), ("done", ""), "{log:?}");
+    thread::sleep(Duration::from_millis(150));
+    assert_eq!(CLICKS.load(Ordering::SeqCst), 1);
+}
+
+#[test]
+#[ignore = "Lists Start menu entries and reads a local page in Microsoft Edge."]
+fn installed_programs_and_a_browser_page() {
+    let names = flow::test_programs().unwrap();
+    assert!(names.len() > 5, "{names:?}");
+    eprintln!("{} programs", names.len());
+    let folder = std::env::temp_dir().join(format!("nosedive-page-{}", uuid::Uuid::new_v4()));
+    std::fs::create_dir_all(&folder).unwrap();
+    let page = folder.join("page.html");
+    std::fs::write(
+        &page,
+        "<!doctype html><meta charset=utf-8><title>Nosedive page</title><p>Paneller 22 derece eğim ister.</p><a href=next.html>Kurulum rehberi</a> <a href=x.html>Sign in</a>",
+    )
+    .unwrap();
+    std::fs::write(
+        folder.join("next.html"),
+        "<!doctype html><meta charset=utf-8><title>Nosedive next</title><p>İkinci sayfa açıldı.</p>",
+    )
+    .unwrap();
+    let edge = ["ProgramFiles(x86)", "ProgramFiles"]
+        .iter()
+        .filter_map(|v| std::env::var(v).ok())
+        .map(|d| std::path::Path::new(&d).join("Microsoft/Edge/Application/msedge.exe"))
+        .find(|p| p.is_file())
+        .expect("Edge");
+    let mut child = std::process::Command::new(edge)
+        .arg(format!(
+            "--user-data-dir={}",
+            folder.join("profile").display()
+        ))
+        .args(["--no-first-run", "--new-window"])
+        .arg(url::Url::from_file_path(&page).unwrap().as_str())
+        .spawn()
+        .unwrap();
+    let outcome = std::panic::catch_unwind(|| {
+        let apartment = Apartment::open().unwrap();
+        let client = apartment.client().unwrap();
+        // SAFETY: a page needs longer than a single control.
+        unsafe { client.SetTransactionTimeout(4000) }.unwrap();
+        flow::test_reading(client);
+    });
+    let _ = child.kill();
+    let _ = child.wait();
+    outcome.unwrap();
+}
