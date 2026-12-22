@@ -260,12 +260,27 @@ pub fn session_say(
     control: tauri::State<'_, Controller>,
     text: String,
     spoken: bool,
+    relayed: Option<bool>,
 ) -> Result<(), &'static str> {
     if text.trim().is_empty() || text.len() > 2048 {
         return Err("invalid");
     }
-    let by_voice = control.by_voice.load(std::sync::atomic::Ordering::Relaxed);
+    // A voice service passes on requests. It can never pass on a yes.
+    let by_voice =
+        !relayed.unwrap_or(false) && control.by_voice.load(std::sync::atomic::Ordering::Relaxed);
     control.session()?.say(&text, spoken, by_voice)
+}
+/// The person's own words as a voice service wrote them down. True if they were an answer.
+#[tauri::command]
+pub fn session_answer(
+    control: tauri::State<'_, Controller>,
+    text: String,
+) -> Result<bool, &'static str> {
+    if text.trim().is_empty() || text.len() > 2048 {
+        return Err("invalid");
+    }
+    let by_voice = control.by_voice.load(std::sync::atomic::Ordering::Relaxed);
+    control.session()?.answer(&text, by_voice)
 }
 /// Which parts of a saved command would not work. 0 is the name, then come the steps.
 #[tauri::command]

@@ -588,11 +588,48 @@ fn live_session() {
         "{}",
         edit_value(&ui)
     );
+    // Words and Enter go into the only text field and replace what was there.
+    let log = live(&ui, &rules("now"), &["burada sarı elma ara"]);
+    assert_eq!(last(&log), ("done", ""), "{log:?}");
+    assert_eq!(log.last().unwrap()["action"], "search");
+    thread::sleep(Duration::from_millis(150));
+    assert_eq!(edit_value(&ui), "sarı elma");
     let typed = edit_value(&ui);
     let log = live(&ui, &rules("now"), &["geri al"]);
     assert_eq!(last(&log), ("done", ""), "{log:?}");
     thread::sleep(Duration::from_millis(150));
     assert_ne!(edit_value(&ui), typed);
+}
+
+/// The pointer is really on the screen, but neither the model's picture nor the comparison
+/// before a click contains it, and the mouse passes through it.
+#[test]
+#[ignore = "Shows the green pointer over a disposable form for a second."]
+fn green_pointer_stays_out_of_the_picture() {
+    use crate::{dash::Mood, indicator};
+    let ui = fixture();
+    let apartment = Apartment::open().unwrap();
+    let client = apartment.client().unwrap();
+    let place = flow::Place::of(ui.owner).unwrap();
+    let at = center(ui.button);
+    let before = look::look(&client, &place).unwrap();
+    indicator::mood(Some((Mood::Working, "Deneme: Kaydet".into())), false);
+    indicator::mark(at);
+    thread::sleep(Duration::from_millis(500));
+    let shown = indicator::place().expect("the pointer is visible");
+    assert_eq!((shown.0, shown.1), (at.x, at.y));
+    let during = look::look(&client, &place).unwrap();
+    for (x, y) in [(6, 6), (14, 14), (20, 12)] {
+        assert!(!before.differs(&during, (at.x + x, at.y + y)));
+    }
+    assert_eq!(root(at).unwrap(), ui.owner, "clicks reach the window below");
+    indicator::click(at);
+    thread::sleep(Duration::from_millis(1300));
+    let next = indicator::place().expect("it returns to the mouse");
+    assert_ne!((next.0, next.1), (at.x, at.y));
+    indicator::mood(None, false);
+    thread::sleep(Duration::from_millis(200));
+    assert_eq!(indicator::place(), None);
 }
 
 /// The model's positions refer to a picture of the form. Real pixels, real clicks.

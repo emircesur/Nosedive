@@ -19,11 +19,10 @@ struct Page {
 
 impl Worker<'_> {
     /// The visible tab. Page text goes to the selected model only.
-    fn page(&self) -> Result<Page> {
+    pub(super) fn document(&self) -> Result<IUIAutomationElement> {
         let place = self.here()?;
-        // SAFETY: references stay in this apartment. Only the page itself is read here,
-        // never a form field.
-        let (document, text, url) = unsafe {
+        // SAFETY: the reference stays in this apartment.
+        unsafe {
             let root = uia(self
                 .client
                 .ElementFromHandle(windows::Win32::Foundation::HWND(place.window())))?;
@@ -31,7 +30,15 @@ impl Worker<'_> {
                 UIA_ControlTypePropertyId,
                 &UIA_DocumentControlTypeId.0.into(),
             ))?;
-            let page = uia(root.FindFirst(TreeScope_Descendants, &rule))?;
+            uia(root.FindFirst(TreeScope_Descendants, &rule))
+        }
+    }
+    fn page(&self) -> Result<Page> {
+        let place = self.here()?;
+        let page = self.document()?;
+        // SAFETY: references stay in this apartment. Only the page itself is read here,
+        // never a form field.
+        let (document, text, url) = unsafe {
             let url = page
                 .GetCurrentPatternAs::<IUIAutomationValuePattern>(UIA_ValuePatternId)
                 .and_then(|v| v.CurrentValue())

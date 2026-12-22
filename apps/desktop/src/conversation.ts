@@ -5,6 +5,7 @@ import { onDevice, reply as answerFrom, type Mind } from "./mind.ts";
 import { context } from "./profile";
 import { spoken } from "./logic.ts";
 import { Listener, phantom, stopWord } from "./listen.ts";
+import { GEMINI_MODELS, connect } from "./gemini.ts";
 export type Stream = {
   signal: AbortSignal;
   level: Level;
@@ -156,86 +157,38 @@ export async function localLoop(
       .catch(() => finish(true));
   });
 }
+/** Talk only. Live mode connects with tools instead, see `flow.tsx`. */
 export function gemini(s: Stream, key: string, limit: number) {
   const { signal, role, lang, state } = s;
   return new Promise<void>((resolve, reject) => {
-    const ws = new WebSocket(
-      "wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent?key=" +
-        encodeURIComponent(key),
-    );
-    ws.binaryType = "arraybuffer";
-    const ctx = new AudioContext(),
-      queue = new Set<AudioBufferSourceNode>();
     let close = () => {},
-      time = 0,
       done = false;
-    const timeout = setTimeout(() => finish(true), 20000),
-      cap = setTimeout(() => finish(), limit);
+    const cap = setTimeout(() => finish(), limit);
     function finish(failed = false) {
       if (done) return;
       done = true;
-      clearTimeout(timeout);
       clearTimeout(cap);
       close();
-      ws.close();
-      void ctx.close();
+      voice.close();
       if (failed) reject(Error("gemini"));
       else resolve();
     }
-    signal.addEventListener("abort", () => finish(), { once: true });
-    ws.onclose = () => finish(true);
-    ws.onerror = () => finish(true);
-    ws.onopen = () =>
-      ws.send(
-        JSON.stringify({
-          setup: {
-            model: "models/gemini-live-1",
-            generationConfig: { responseModalities: ["AUDIO"] },
-            systemInstruction: {
-              parts: [
-                {
-                  text:
-                    "You are " +
-                    template(role) +
-                    ", a Nose assistant. " +
-                    styleFor[role] +
-                    " " +
-                    "Respond in " +
-                    lang +
-                    ". Only audio is available. Never claim to operate a device.",
-                },
-              ],
-            },
-          },
-        }),
-      );
-    ws.onmessage = (e) => {
-      if (done) return;
-      try {
-        const msg = JSON.parse(
-          typeof e.data === "string"
-            ? e.data
-            : new TextDecoder().decode(e.data),
-        );
-        if (msg.error || msg.goAway) return finish(true);
-        if (msg.setupComplete) {
-          clearTimeout(timeout);
-          void capture(s, (pcm) => {
-            if (ws.readyState !== 1 || ws.bufferedAmount > 262144) {
-              finish(true);
-              return;
-            }
-            const data = btoa(
-              String.fromCharCode(...new Uint8Array(pcm.buffer)),
-            );
-            ws.send(
-              JSON.stringify({
-                realtimeInput: {
-                  audio: { mimeType: "audio/pcm;rate=16000", data },
-                },
-              }),
-            );
-          })
+    const voice = connect(
+      {
+        key,
+        model: GEMINI_MODELS[0],
+        system:
+          "You are " +
+          template(role) +
+          ", a Nose assistant. " +
+          styleFor[role] +
+          " Respond in " +
+          lang +
+          ". Only audio is available. Never claim to operate a device.",
+      },
+      {
+        ready: () =>
+          void capture(s, voice.hear)
             .then((end) => {
               if (done) end();
               else {
@@ -243,38 +196,10 @@ export function gemini(s: Stream, key: string, limit: number) {
                 state("open");
               }
             })
-            .catch(() => finish(true));
-        }
-        const content = msg.serverContent;
-        if (content?.interrupted) {
-          queue.forEach((src) => src.stop());
-          queue.clear();
-          time = 0;
-        }
-        for (const part of content?.modelTurn?.parts ?? []) {
-          const audio = part.inlineData;
-          if (!audio?.mimeType?.startsWith("audio/pcm") || !audio.data)
-            continue;
-          const data = new Int16Array(
-            Uint8Array.from(atob(audio.data), (x) => x.charCodeAt(0)).buffer,
-          );
-          const buffer = ctx.createBuffer(1, data.length, 24000);
-          buffer.copyToChannel(
-            Float32Array.from(data, (x) => x / 32768),
-            0,
-          );
-          const src = ctx.createBufferSource();
-          src.buffer = buffer;
-          src.connect(ctx.destination);
-          time = Math.max(time, ctx.currentTime + 0.015);
-          src.start(time);
-          time += buffer.duration;
-          queue.add(src);
-          src.onended = () => queue.delete(src);
-        }
-      } catch {
-        finish(true);
-      }
-    };
+            .catch(() => finish(true)),
+        closed: () => finish(true),
+      },
+    );
+    signal.addEventListener("abort", () => finish(), { once: true });
   });
 }

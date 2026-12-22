@@ -4,7 +4,7 @@ use super::*;
 use crate::control::{
     notes,
     session::{Countdown, Hands, Session},
-    sight::Sight,
+    sight::{Sight, stirred},
     spoken::{
         self, Choice, Combo, Gate, Intent, Key, Move, Point, Policy, Reverse, Risk, Routine, Touch,
     },
@@ -175,9 +175,13 @@ pub(super) fn inside(
             if element.CachedIsPassword().map_or(true, |p| p.as_bool()) {
                 continue;
             }
-            let Some(kind) = element.CachedControlType().ok().and_then(kind) else {
+            let Some(mut kind) = element.CachedControlType().ok().and_then(kind) else {
                 continue;
             };
+            // Search boxes with suggestions call themselves lists. Real lists hold no text.
+            if kind == "list" && editable(&element) && holds_text(&element) {
+                kind = "edit";
+            }
             if kind == "edit" && !editable(&element) {
                 continue;
             }
@@ -196,6 +200,10 @@ pub(super) fn inside(
         }
         Ok(items)
     }
+}
+fn holds_text(element: &IUIAutomationElement) -> bool {
+    // SAFETY: only asks whether the pattern exists.
+    unsafe { element.GetCurrentPatternAs::<IUIAutomationTextPattern>(UIA_TextPatternId) }.is_ok()
 }
 /// A web page is also a document, but a read-only one.
 fn editable(element: &IUIAutomationElement) -> bool {
@@ -1044,20 +1052,92 @@ impl Worker<'_> {
                 // SAFETY: focuses the announced field only.
                 uia(unsafe { item.element.SetFocus() })?;
             }
-            let start = Instant::now();
-            loop {
-                let now = focused(&self.client, place)?;
-                // SAFETY: both references belong to this apartment.
-                if uia(unsafe { self.client.CompareElements(&now, &item.element) })?.as_bool() {
-                    break;
-                }
-                if start.elapsed() > Duration::from_millis(400) {
-                    return Err("focus");
-                }
-                thread::sleep(Duration::from_millis(15));
-            }
+            self.entered(place, &item)?;
             self.session.current(turn)?;
             inject(&letters(text))
+        })?;
+        Ok(what)
+    }
+    /// Waits until the announced field has the focus.
+    fn entered(&self, place: &Place, item: &Item) -> Result<()> {
+        let start = Instant::now();
+        loop {
+            let now = focused(&self.client, place)?;
+            // SAFETY: both references belong to this apartment.
+            if uia(unsafe { self.client.CompareElements(&now, &item.element) })?.as_bool() {
+                return Ok(());
+            }
+            if start.elapsed() > Duration::from_millis(400) {
+                return Err("focus");
+            }
+            thread::sleep(Duration::from_millis(15));
+        }
+    }
+    /// The search box of the page or app in front. The browser's address bar is left out.
+    fn search_field(&self, place: &Place) -> Result<Item> {
+        let mut fields = if spoken::browser(&place.app) {
+            inside(&self.client, &self.document()?, None, 600)?
+        } else {
+            controls(&self.client, place, 600)?
+        };
+        fields.retain(|i| i.kind == "edit");
+        let labels: Vec<_> = fields
+            .iter()
+            .map(|i| {
+                // SAFETY: describes the field, never its text.
+                let (role, id) = unsafe {
+                    (
+                        i.element.CurrentAriaRole().unwrap_or_default(),
+                        i.element.CurrentAutomationId().unwrap_or_default(),
+                    )
+                };
+                let role = role.to_string();
+                let role = if role.contains("search") {
+                    "search"
+                } else {
+                    ""
+                };
+                let id = id.to_string().to_lowercase();
+                let id = if id.contains("search") { "search" } else { "" };
+                format!("{} {role} {id}", i.label)
+            })
+            .collect();
+        let i = spoken::search_box(&labels).ok_or("nofield")?;
+        Ok(fields.swap_remove(i))
+    }
+    /// Words and Enter under one consent, because both are announced together.
+    fn searching(&self, turn: u64, text: &str, chosen: Option<Item>) -> Result<Value> {
+        let place = self.here()?;
+        let item = match chosen {
+            Some(item) => item,
+            None => self.search_field(place)?,
+        };
+        let intent = Intent::Search(text.to_owned());
+        let around = self.question(place, None);
+        let (mut gate, mut risk) = self.rate_with(&intent, &item.label, &around);
+        if self.composed && risk == Risk::Medium {
+            risk = Risk::High;
+            gate = self.policy.gate(&intent, risk, &place.app);
+        }
+        let what = json!({"action":"search","label":item.label,"text":text,"app":place.app});
+        self.mark(&item);
+        self.consent(turn, gate, risk, what.clone())
+            .and_then(|()| unchanged(place, &item))
+            .inspect_err(|_| crate::indicator::set(false))?;
+        self.with_focus(turn, |place| {
+            // SAFETY: focuses the announced field only.
+            uia(unsafe { item.element.SetFocus() })?;
+            self.entered(place, &item)?;
+            self.session.current(turn)?;
+            // Older words in the box are replaced.
+            hold(&Combo::read("ctrl+a", Risk::Low).ok_or("invalid")?)?;
+            inject(&letters(text))?;
+            self.clicked(&item);
+            // Pages read the box after each letter. Enter only goes to the same box.
+            thread::sleep(Duration::from_millis(120));
+            self.session.current(turn)?;
+            self.entered(place, &item)?;
+            inject(&chord(Key::Enter))
         })?;
         Ok(what)
     }
@@ -1091,12 +1171,12 @@ impl Worker<'_> {
         let (gate, risk) = self.rate_with(&Intent::Press(name.to_owned()), &item.label, &around);
         let what = json!({"action":"press","kind":item.kind,"label":item.label,"app":place.app});
         self.mark(&item);
-        let agreed = self.consent(turn, gate, risk, what.clone());
-        crate::indicator::set(false);
-        agreed?;
-        unchanged(place, &item)?;
-        self.session.current(turn)?;
-        press(&item)?;
+        self.consent(turn, gate, risk, what.clone())
+            .and_then(|()| unchanged(place, &item))
+            .and_then(|()| self.session.current(turn))
+            .and_then(|()| press(&item))
+            .inspect_err(|_| crate::indicator::set(false))?;
+        self.clicked(&item);
         Ok(what)
     }
     /// Uses a place the model saw. What is really there decides about the consent, together
@@ -1141,11 +1221,8 @@ impl Worker<'_> {
         let label = if real.is_empty() { &p.label } else { &real };
         let what = json!({"action":p.touch.name(),"label":label,"app":place.app});
         crate::indicator::mark(spot(p.at));
-        let agreed = self.consent(turn, gate, risk, what.clone());
-        crate::indicator::set(false);
-        agreed?;
-        // The ring has to be gone before the screen is compared.
-        self.pause(turn, 120)?;
+        self.consent(turn, gate, risk, what.clone())
+            .inspect_err(|_| crate::indicator::set(false))?;
         if read()? != real {
             return Err("changed");
         }
@@ -1159,6 +1236,7 @@ impl Worker<'_> {
             }
             let before = cursor()?;
             touch(p.touch, spot(p.at), spot(p.to))?;
+            crate::indicator::click(spot(p.to));
             if self.policy.together {
                 thread::sleep(Duration::from_millis(40));
                 // SAFETY: puts the pointer back where the person left it.
@@ -1233,15 +1311,49 @@ impl Worker<'_> {
             .as_ref()
             .map_or(Value::Null, |s| json!({"width":s.grid.0,"height":s.grid.1}))
     }
+    fn middle(item: &Item) -> Option<POINT> {
+        // SAFETY: reads a rectangle for the pointer on screen.
+        let b = unsafe { item.element.CurrentBoundingRectangle() }.ok()?;
+        (b.right > b.left).then(|| POINT {
+            x: b.left.midpoint(b.right),
+            y: b.top.midpoint(b.bottom),
+        })
+    }
     fn mark(&self, item: &Item) {
-        // SAFETY: reads a rectangle for the ring on screen.
-        if let Ok(b) = unsafe { item.element.CurrentBoundingRectangle() }
-            && b.right > b.left
-        {
-            crate::indicator::mark(POINT {
-                x: b.left.midpoint(b.right),
-                y: b.top.midpoint(b.bottom),
-            });
+        if let Some(at) = Self::middle(item) {
+            crate::indicator::mark(at);
+        }
+    }
+    fn clicked(&self, item: &Item) {
+        match Self::middle(item) {
+            Some(at) => crate::indicator::click(at),
+            // It went away with the click, for example with its dialog.
+            None => crate::indicator::set(false),
+        }
+    }
+    /// Waits until the window reacted and stands still again. A page that keeps moving is
+    /// not waited for longer than this.
+    fn settle(&self, turn: u64) -> Result<()> {
+        let start = Instant::now();
+        let at = |ms| start.elapsed() >= Duration::from_millis(ms);
+        let glance = || {
+            frontmost()
+                .and_then(|p| look::glance(&p))
+                .unwrap_or_default()
+        };
+        let mut last = glance();
+        let mut moved: Option<Instant> = None;
+        loop {
+            self.pause(turn, 50)?;
+            let now = glance();
+            if stirred(&last, &now) {
+                moved = Some(Instant::now());
+            }
+            last = now;
+            let still = moved.is_some_and(|m| m.elapsed() >= Duration::from_millis(160));
+            if still || moved.is_none() && at(300) || at(1400) {
+                return Ok(());
+            }
         }
     }
 
@@ -1263,7 +1375,7 @@ impl Worker<'_> {
             if front != seen {
                 seen = front;
                 since = Instant::now();
-            } else if since.elapsed() > Duration::from_millis(350)
+            } else if since.elapsed() > Duration::from_millis(220)
                 && (front != before || start.elapsed() > Duration::from_millis(2500))
                 && let Ok(place) = Place::of(front)
                 && accept(&place)
@@ -1365,7 +1477,8 @@ impl Worker<'_> {
             }
             Intent::Desktop(name) => self.icon(turn, &name),
             Intent::Task(goal) => self.task(turn, &goal),
-            Intent::Show(name) => self.show(turn, &name),
+            Intent::Show(name) => self.show(turn, &name, chosen),
+            Intent::Search(text) => self.searching(turn, &text, chosen),
             Intent::Explain { name, english } => self.explain(turn, name, english),
             Intent::Press(name) => self.pressing(turn, &name, chosen),
             Intent::Point(point) => self.pointing(turn, &point),
@@ -1525,14 +1638,20 @@ impl Worker<'_> {
     }
 
     /// Rings the control for a few seconds. Nothing is pressed.
-    fn show(&self, turn: u64, name: &str) -> Result<Value> {
-        let items = controls(&self.client, self.here()?, 600)?;
-        let i = spoken::matching(name, items.iter().map(|i| i.label.as_str()))?;
-        self.mark(&items[i]);
+    fn show(&self, turn: u64, name: &str, chosen: Option<Item>) -> Result<Value> {
+        let item = match chosen {
+            Some(item) => item,
+            None => {
+                let mut items = controls(&self.client, self.here()?, 600)?;
+                let i = spoken::matching(name, items.iter().map(|i| i.label.as_str()))?;
+                items.swap_remove(i)
+            }
+        };
+        self.mark(&item);
         let shown = self.pause(turn, 4000);
         crate::indicator::set(false);
         shown?;
-        Ok(json!({"action":"show","label":items[i].label}))
+        Ok(json!({"action":"show","label":item.label}))
     }
     /// Look, choose one step, do it with its own consent, look again. The person can keep
     /// talking to change course.
@@ -1671,7 +1790,7 @@ impl Worker<'_> {
                     done.push(what);
                 }
             }
-            self.pause(turn, 350)?;
+            self.settle(turn)?;
         }
         Err("tasklimit")
     }
@@ -1713,7 +1832,7 @@ impl Worker<'_> {
             };
             what["state"] = json!("done");
             (self.progress)(what)?;
-            self.pause(turn, 350)?;
+            self.settle(turn)?;
         }
         Ok(json!({"action":"routine","label":routine.name}))
     }
@@ -1736,15 +1855,15 @@ impl Worker<'_> {
             return result.map(Some);
         }
         if let Some(intent) = spoken::interpret(heard) {
-            // "Mavi yaz" may be a name the rules misread, so a failed match can still go
-            // to the model below.
-            let retry = matches!(
-                intent,
-                Intent::Press(_) | Intent::Open(_) | Intent::Switch(_) | Intent::Desktop(_)
-            );
-            match self.perform(turn, intent, None) {
-                Err("notfound") if retry && self.brain.is_some() => {}
-                other => return other.map(Some),
+            // "Show me the books of ..." reads like "show me Save", so with a model the
+            // model decides. The rules may also misread a name, so nothing found is no end.
+            let known = self.brain.is_some();
+            let vague = matches!(intent, Intent::Show(_)) && spoken::may_ask_to_see(heard);
+            if !(known && vague) {
+                match self.perform(turn, intent, None) {
+                    Err(reason) if known && lost(reason) => {}
+                    other => return other.map(Some),
+                }
             }
         }
         let Some(brain) = self.brain.clone() else {
@@ -1778,6 +1897,10 @@ impl Worker<'_> {
             ));
             found = ask(data);
         }
+        // The task loop can look again and take another way.
+        if matches!(found, Err("invalid" | "notfound" | "covered" | "unsaid")) {
+            found = Ok(Choice::Act(Intent::Task(heard.to_owned()), None));
+        }
         match found? {
             Choice::Say(text) => {
                 self.talk.push(format!("User: {heard}"));
@@ -1790,11 +1913,32 @@ impl Worker<'_> {
             }
             Choice::Act(intent, i) => {
                 let item = i.map(|i| items.swap_remove(i));
+                let whole = matches!(
+                    intent,
+                    Intent::Task(_) | Intent::Research(_) | Intent::Explain { .. }
+                );
                 // The chosen control belongs to the window that was described.
-                self.perform_here(turn, intent, item).map(Some)
+                match self.perform_here(turn, intent, item) {
+                    Err(reason) if !whole && lost(reason) => self
+                        .perform(turn, Intent::Task(heard.to_owned()), None)
+                        .map(Some),
+                    other => other.map(Some),
+                }
             }
         }
     }
+}
+/// The target was not there or not clear. Nothing happened, so another way may be tried.
+fn lost(reason: &str) -> bool {
+    [
+        "notfound",
+        "ambiguous",
+        "nofield",
+        "whichfield",
+        "changed",
+        "covered",
+    ]
+    .contains(&reason)
 }
 fn null_window() -> HWND {
     std::ptr::null_mut()

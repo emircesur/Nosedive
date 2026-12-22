@@ -175,6 +175,15 @@ impl Sight {
         count == 0 || sum / count > 40
     }
 }
+/// Whether two small pictures differ in more than a blinking cursor or a spinner.
+pub fn stirred(before: &[u8], after: &[u8]) -> bool {
+    let changed = before
+        .chunks_exact(4)
+        .zip(after.chunks_exact(4))
+        .filter(|(a, b)| (0..3).any(|i| a[i].abs_diff(b[i]) > 24))
+        .count();
+    before.len() != after.len() || changed * 100 > before.len() / 4 * 2
+}
 fn encode(picture: &RgbImage) -> Result<String> {
     let mut jpeg = Vec::new();
     JpegEncoder::new_with_quality(&mut jpeg, 82)
@@ -194,6 +203,16 @@ pub(super) mod tests {
         let mut sight = Sight::new(SCREEN, &filled(SCREEN, 200), &[(SCREEN, true)], &[]).unwrap();
         sight.grid = sight.size();
         sight
+    }
+    #[test]
+    fn small_movements_do_not_count() {
+        let still = vec![100; 100 * 4];
+        let mut later = still.clone();
+        later[..8].fill(255);
+        assert!(!stirred(&still, &later));
+        later[..40].fill(255);
+        assert!(stirred(&still, &later));
+        assert!(stirred(&still, &[]));
     }
     #[test]
     fn pictures_fit_every_service() {

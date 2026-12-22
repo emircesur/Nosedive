@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type RefObject } from "react";
 import { ArrowUp, Eye, EyeOff, Square } from "lucide-react";
 import { Channel, invoke } from "@tauri-apps/api/core";
 import { capture } from "./conversation";
+import { GEMINI_MODELS, connect, operator, type Voice } from "./gemini.ts";
 import { spoken } from "./logic.ts";
 import { parsed } from "./store.ts";
 import {
@@ -71,6 +72,7 @@ const deed: Record<string, [string, string]> = {
   up: ["Yukarı kaydır", "Scroll up"],
   press: ["Bas", "Press"],
   type: ["Yaz", "Type"],
+  search: ["Ara", "Search"],
   click: ["Tıkla", "Click"],
   double_click: ["Çift tıkla", "Double-click"],
   right_click: ["Sağ tıkla", "Right-click"],
@@ -114,6 +116,18 @@ const reasons: Record<string, [string, string]> = {
   whichfield: [
     "Birden fazla alan var. “Arama alanına Elif yaz” gibi söyle.",
     "Several fields. Say “type Elif into Search”.",
+  ],
+  gemini: [
+    "Gemini Live bağlantısı kapandı. Mikrofona dokunup yeniden bağlan.",
+    "The Gemini Live connection ended. Tap the microphone to reconnect.",
+  ],
+  geminiNone: [
+    "Gemini Live için önce API anahtarını yaz. Şimdilik yazarak kullanabilirsin.",
+    "Enter an API key for Gemini Live first. You can type for now.",
+  ],
+  geminiKey: [
+    "Gemini Live açılmadı. Anahtarı ve modeli kontrol et.",
+    "Gemini Live did not open. Check the key and the model.",
   ],
   unknown: [
     "Bunu anlamadım. “Ara'ya bas” ya da “aşağı in” gibi söyle.",
@@ -270,6 +284,8 @@ const reasons: Record<string, [string, string]> = {
 
 /** After "Hey Nose" or a command, the next sentence needs no phrase for this long. */
 const AWAKE = 20000;
+/** A paused Gemini connection stays open this long, so the talk key answers at once. */
+const LINGER = 60000;
 /** Programs used in live mode since the app started. Kept when this view closes. */
 const met = { programs: new Set<string>(), last: "" };
 
@@ -385,15 +401,37 @@ export function Flow({
       lastSpoken.current.until = Date.now() + 2500;
     });
   }
+  /** The last result, shown beside the pointer for a moment. */
+  const [mark, stamp] = useState<{ mood: string; text: string } | null>(null);
+  const fade = useRef(0);
+  function flash(mood: "done" | "error", text: string) {
+    clearTimeout(fade.current);
+    stamp({ mood, text });
+    fade.current = window.setTimeout(
+      () => stamp(null),
+      mood === "done" ? 1800 : 3500,
+    );
+  }
   const named = (e: Event) =>
     say(deed[e.action ?? ""]) +
-    (e.action === "type"
+    (e.action === "type" || e.action === "search"
       ? ": “" + e.text + "”" + (e.label ? " → " + e.label : "")
       : e.label
         ? ": " + e.label
         : "");
 
+  /** Requests from the voice that still wait for a result. Only the newest one gets it. */
+  const line = useRef<Voice | null>(null);
+  const open = useRef<{ id: string; name: string } | null>(null);
+  const several = useRef(false);
+  function tell(response: object) {
+    if (!open.current) return false;
+    line.current?.answer(open.current.id, open.current.name, response);
+    open.current = null;
+    return true;
+  }
   function receive(e: Event) {
+    if (e.state === "task" || e.state === "routine") several.current = true;
     if (e.state === "window") {
       enter("on");
       const app = (e.app ?? "").replace(/\.exe$/i, "");
@@ -422,6 +460,10 @@ export function Flow({
       add("done", named(e));
       log(named(e), "ok");
       show(null);
+      flash("done", named(e));
+      // Steps of a longer task are not its result.
+      if (["task", "routine"].includes(e.action ?? "")) several.current = false;
+      if (!several.current) tell({ result: "Done. " + named(e) });
     } else if (e.state === "failed") {
       const blind =
         mind &&
@@ -437,10 +479,13 @@ export function Flow({
       add("failed", why);
       log("", why);
       show(null);
+      several.current = false;
+      if (e.reason !== "cancelled") flash("error", why);
+      tell({ error: why });
     } else if (e.state === "reply" || e.state === "answer") {
       add(e.state, e.text ?? "", e.sources);
       if (e.state === "answer") log(say(deed.research), "ok");
-      read(e.text ?? "");
+      if (!tell({ result: e.text ?? "" })) read(e.text ?? "");
       show(null);
     } else {
       show(e);
@@ -453,6 +498,8 @@ export function Flow({
   }
   function end() {
     live.current = false;
+    several.current = false;
+    open.current = null;
     run.current++;
     enter("off");
     show(null);
@@ -554,7 +601,8 @@ export function Flow({
   }
 
   const listening = stage === "on" && voice && !muted;
-  const cloud = audio.cfg.stt === "cloud";
+  const live1 = setup.ear === "gemini";
+  const cloud = live1 || audio.cfg.stt === "cloud";
   const sound = useRef(audio);
   sound.current = audio;
   const submitted = useRef(submit);
@@ -580,11 +628,138 @@ export function Flow({
       notify(tr ? "Seni dinliyorum." : "I am listening.");
     }
   };
+  /** Words as Gemini wrote them down. They may answer a question or end something. */
+  const heardLive = useRef((_words: string) => {});
+  heardLive.current = (words) => {
+    hear(words);
+    last.current = words;
+    if (stopWord(words)) {
+      halt();
+      return;
+    }
+    void invoke("session_answer", { text: words.slice(0, 500) }).catch(
+      (reason) => {
+        if (["early", "byhand", "sayname"].includes(String(reason)))
+          notify(say(reasons[String(reason)]));
+      },
+    );
+  };
+  const [geminiTalks, talks] = useState(false);
+  const [lingers, linger] = useState(false);
+  useEffect(() => {
+    if (listening) {
+      linger(true);
+      return;
+    }
+    const id = setTimeout(() => linger(false), LINGER);
+    return () => clearTimeout(id);
+  }, [listening]);
+  const google = audio.google.trim();
+  const connected =
+    live1 && !!google && stage === "on" && voice && (listening || lingers);
+  useEffect(() => {
+    if (!listening || !live1 || google) return;
+    mute(true);
+    notify(say(reasons.geminiNone));
+  }, [listening, live1, google]);
+  const [attempt, again] = useState(0);
+  useEffect(() => {
+    if (!connected) return;
+    const opened = Date.now();
+    let words = "",
+      reply = "",
+      timer = 0;
+    const flush = () => {
+      clearTimeout(timer);
+      const text = words.trim();
+      words = "";
+      if (spoken(text) && !phantom(text)) heardLive.current(text);
+    };
+    const voice = connect(
+      {
+        key: sound.current.google.trim(),
+        model: setup.gemini,
+        transcribe: true,
+        ...operator(tr ? "tr" : "en"),
+      },
+      {
+        talking: talks,
+        news(n) {
+          if (n.heard) {
+            words += n.heard;
+            clearTimeout(timer);
+            timer = window.setTimeout(flush, 450);
+          }
+          if (n.requests.length || n.audio.length) flush();
+          for (const r of n.requests) {
+            if (r.name === "cancel") {
+              void invoke("session_cancel").catch(() => {});
+              voice.answer(r.id, r.name, { result: "Ended." });
+              continue;
+            }
+            const text = String(r.args.request ?? "").trim();
+            if (r.name !== "act" || !text) {
+              voice.answer(r.id, r.name, { error: "Unknown request." });
+              continue;
+            }
+            tell({ result: "Replaced by a newer request." });
+            open.current = { id: r.id, name: r.name };
+            notify("");
+            void invoke("session_say", {
+              text: text.slice(0, 500),
+              spoken: true,
+              relayed: true,
+            }).catch((reason) =>
+              tell(
+                ["noask", "byhand", "early", "sayname"].includes(String(reason))
+                  ? {
+                      result: "The app handles permission itself. Say nothing.",
+                    }
+                  : {
+                      error: say(
+                        reasons[String(reason)] ?? reasons.unsupported,
+                      ),
+                    },
+              ),
+            );
+          }
+          if (n.dropped.includes(open.current?.id ?? "")) open.current = null;
+          reply += n.said;
+          if (n.over || n.interrupted) {
+            if (reply.trim()) add("reply", reply.trim());
+            reply = "";
+            void invoke("session_hold", { talking: false }).catch(() => {});
+          }
+        },
+        closed(refused) {
+          line.current = null;
+          open.current = null;
+          talks(false);
+          // Long sessions are closed by the service now and then. Open the next one.
+          if (!refused && Date.now() - opened > 20000) again((n) => n + 1);
+          else {
+            mute(true);
+            linger(false);
+            notify(say(refused ? reasons.geminiKey : reasons.gemini));
+          }
+        },
+      },
+    );
+    line.current = voice;
+    return () => {
+      clearTimeout(timer);
+      voice.close();
+      if (line.current === voice) line.current = null;
+      talks(false);
+    };
+  }, [connected, setup.gemini, tr, attempt]);
+
   useEffect(() => {
     if (!listening) return;
     const task = new AbortController();
     const ear = new Listener();
     let queue = Promise.resolve();
+    let release = 0;
     const hold = (talking: boolean) =>
       void invoke("session_hold", { talking }).catch(() => {});
     void capture(
@@ -596,16 +771,30 @@ export function Flow({
         state: () => {},
       },
       (pcm, loudness) => {
-        const event = ear.push(pcm, loudness, sound.current.talk);
+        const gemini = line.current;
+        // The buffer is reused for the next frame.
+        if (live1) gemini?.hear(pcm.slice());
+        const event = ear.push(
+          pcm,
+          loudness,
+          sound.current.talk || !!gemini?.talking,
+        );
         if (!event) return;
         if (event.kind === "start") {
+          clearTimeout(release);
           detect(true);
           // Speaking pauses a countdown and ends a spoken reply.
           hold(true);
+          gemini?.hush();
           if (sound.current.talk) sound.current.stop();
           return;
         }
         detect(false);
+        if (live1) {
+          // Its answer or request follows shortly. Nothing runs out until then.
+          release = window.setTimeout(() => hold(false), 2500);
+          return;
+        }
         if (event.kind === "noise") {
           hold(false);
           return;
@@ -654,10 +843,12 @@ export function Flow({
     return () => {
       task.abort();
       clearTimeout(cap);
+      clearTimeout(release);
+      line.current?.pause();
       detect(false);
       hold(false);
     };
-  }, [listening, cloud, tr]);
+  }, [listening, cloud, live1, tr]);
 
   function toggle(on = muted) {
     if (!voice) {
@@ -728,7 +919,7 @@ export function Flow({
                     ? "Anlamaya çalışıyorum"
                     : "Working it out"
                   : listening
-                    ? wake.on
+                    ? wake.on && !live1
                       ? tr
                         ? "“Hey Nose” de"
                         : "Say “Hey Nose”"
@@ -745,11 +936,58 @@ export function Flow({
         ? "review"
         : now
           ? "thinking"
-          : audio.talk
+          : audio.talk || geminiTalks
             ? "talking"
             : listening
               ? "listening"
               : "idle";
+
+  // The pointer on the screen tells the same as this view, in a few words.
+  const quit = tr ? " · Esc Esc durdurur" : " · Esc Esc stops";
+  const dash: [string, string] =
+    stage === "off" || !setup.pointer
+      ? ["", ""]
+      : now?.state === "pending"
+        ? now.ms == null
+          ? ["paused", title + ": " + (now.label || named(now))]
+          : [speaking ? "listening" : "working", named(now)]
+        : mark && !now
+          ? [mark.mood, mark.text]
+          : speaking
+            ? ["listening", title]
+            : now?.state === "yielding"
+              ? ["paused", title]
+              : now?.state === "task" || now?.state === "reading"
+                ? ["thinking", title + quit]
+                : now || busy
+                  ? ["thinking", title]
+                  : ["idle", ""];
+  const [mood, words] = dash;
+  useEffect(() => {
+    const show = () =>
+      void invoke("dash", { mood, text: words, calm: still }).catch(() => {});
+    show();
+    if (!mood) return;
+    // It hides by itself when this view stops asking for it.
+    const id = setInterval(show, 30000);
+    return () => clearInterval(id);
+  }, [mood, words, still]);
+  useEffect(
+    () => () =>
+      void invoke("dash", { mood: "", text: "", calm: true }).catch(() => {}),
+    [],
+  );
+  useEffect(() => {
+    if (!speaking || !setup.pointer) return;
+    const id = setInterval(
+      () =>
+        void invoke("dash_level", { value: audio.level.current }).catch(
+          () => {},
+        ),
+      70,
+    );
+    return () => clearInterval(id);
+  }, [speaking, setup.pointer]);
 
   const pick = <K extends keyof LiveSetup>(
     key: K,
@@ -775,7 +1013,14 @@ export function Flow({
     </label>
   );
   const check = (
-    key: "together" | "history" | "dock" | "voice" | "notes" | "look",
+    key:
+      | "together"
+      | "history"
+      | "dock"
+      | "voice"
+      | "notes"
+      | "look"
+      | "pointer",
     label: string,
   ) => (
     <label className="setting" key={key}>
@@ -859,6 +1104,12 @@ export function Flow({
           tr
             ? "Araştırma sonuçlarını Belgeler\\Nosedive içine kaydet"
             : "Save research answers to Documents\\Nosedive",
+        )}
+        {check(
+          "pointer",
+          tr
+            ? "Yeşil imleç: ne yaptığını ekranda göster"
+            : "Green pointer: show on the screen what it does",
         )}
         {check(
           "dock",
@@ -1014,6 +1265,40 @@ export function Flow({
           onChange={(e) => wake.set(e.target.checked)}
         />
       </label>
+      {pick("ear", tr ? "Dinleme ve konuşma" : "Listening and speaking", [
+        ["app", tr ? "Ses ayarımdaki gibi" : "As in my voice settings"],
+        ["gemini", "Gemini Live (Google)"],
+      ])}
+      {live1 && (
+        <>
+          {pick(
+            "gemini",
+            tr ? "Gemini modeli" : "Gemini model",
+            GEMINI_MODELS.map((m) => [m, m]),
+          )}
+          <div className="row">
+            <input
+              type="password"
+              autoComplete="off"
+              placeholder="Gemini API key"
+              aria-label="Gemini API key"
+              maxLength={1024}
+              className="field"
+              value={audio.google}
+              onChange={(e) => audio.setGoogle(e.target.value)}
+            />
+          </div>
+          <p>
+            {tr
+              ? "Mikrofon sesi Google'a gider ve ücreti olabilir. Ekranın gitmez. Gemini duyar ve konuşur, işi alttaki model yapar. Anahtar uygulama kapanınca silinir. Süre sınırı: " +
+                audio.cfg.minutes +
+                " dakika."
+              : "Microphone audio goes to Google and may cost money. Your screen does not. Gemini hears and speaks, the model below does the work. The key is gone when the app closes. Time limit: " +
+                audio.cfg.minutes +
+                " minutes."}
+          </p>
+        </>
+      )}
       {(wake.on || !wake.ready) && (
         <p>
           {!wake.ready

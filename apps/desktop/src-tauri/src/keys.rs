@@ -49,6 +49,7 @@ pub fn keys_listen(
                         // Stop the work first. The page may be busy or gone.
                         control.stop();
                         turns.halt();
+                        crate::indicator::mood(None, true);
                         crate::indicator::set(false);
                         tell(&page, "stop");
                     })

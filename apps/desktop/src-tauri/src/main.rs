@@ -5,6 +5,9 @@ mod brain;
 mod bridge;
 mod chat;
 mod control;
+#[cfg(any(windows, test))]
+#[cfg_attr(not(windows), allow(dead_code))]
+mod dash;
 #[cfg(windows)]
 mod indicator;
 mod keys;
@@ -25,6 +28,26 @@ fn feedback(active: bool) {
     indicator::set(active);
     #[cfg(not(windows))]
     let _ = active;
+}
+/// Mood and text of the pointer on the screen. An empty mood hides it.
+#[tauri::command]
+fn dash(mood: String, text: String, calm: bool) -> Result<(), &'static str> {
+    #[cfg(windows)]
+    {
+        indicator::show_mood(&mood, &text, calm)
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = (mood, text, calm);
+        Ok(())
+    }
+}
+#[tauri::command]
+fn dash_level(value: f32) {
+    #[cfg(windows)]
+    indicator::level(value);
+    #[cfg(not(windows))]
+    let _ = value;
 }
 use nosedive_brain::{FIXTURE, Session};
 use nosedive_core::instant::InstantCommands;
@@ -169,6 +192,7 @@ fn main() {
             control::live_approve,
             control::session_start,
             control::session_say,
+            control::session_answer,
             control::routine_check,
             control::session_hold,
             control::session_cancel,
@@ -179,6 +203,8 @@ fn main() {
             keys::talk_key,
             keys::stop_everything,
             feedback,
+            dash,
+            dash_level,
             update::version,
             update::update_check,
             update::update_install,

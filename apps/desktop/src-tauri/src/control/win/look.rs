@@ -96,6 +96,44 @@ fn secrets(client: &IUIAutomation2, place: &Place) -> Result<Vec<Area>> {
         Ok(out)
     }
 }
+/// A tiny picture of the window, only to see whether something still moves.
+pub(super) fn glance(place: &Place) -> Result<Vec<u8>> {
+    let area = frame_of(place.window()).ok_or("nopicture")?;
+    let (w, h) = (96, 54);
+    let mut info = BITMAPINFO::default();
+    info.bmiHeader.biSize = size_of::<BITMAPINFOHEADER>() as u32;
+    info.bmiHeader.biWidth = w;
+    info.bmiHeader.biHeight = -h;
+    info.bmiHeader.biPlanes = 1;
+    info.bmiHeader.biBitCount = 32;
+    // SAFETY: every handle is released here, and the pixels are copied before that.
+    unsafe {
+        let desk = GetDC(std::ptr::null_mut());
+        let dc = CreateCompatibleDC(desk);
+        let mut bits = std::ptr::null_mut();
+        let none = std::ptr::null_mut();
+        let bitmap = CreateDIBSection(dc, &info, DIB_RGB_COLORS, &mut bits, none, 0);
+        let mut out = Err("nopicture");
+        if !dc.is_null() && !bitmap.is_null() && !bits.is_null() {
+            let old = SelectObject(dc, bitmap);
+            SetStretchBltMode(dc, HALFTONE);
+            let (from, size) = ((area.0, area.1), (area.2 - area.0, area.3 - area.1));
+            if StretchBlt(
+                dc, 0, 0, w, h, desk, from.0, from.1, size.0, size.1, SRCCOPY,
+            ) != 0
+            {
+                GdiFlush();
+                let bytes = (w * h * 4) as usize;
+                out = Ok(std::slice::from_raw_parts(bits.cast::<u8>(), bytes).to_vec());
+            }
+            SelectObject(dc, old);
+        }
+        DeleteObject(bitmap);
+        DeleteDC(dc);
+        ReleaseDC(std::ptr::null_mut(), desk);
+        out
+    }
+}
 fn copy(area: Area) -> Result<Vec<u8>> {
     let (w, h) = (area.width() as i32, area.height() as i32);
     let info = BITMAPINFO {
@@ -156,7 +194,7 @@ pub(super) fn look(client: &IUIAutomation2, place: &Place) -> Result<Sight> {
             .reduce(Area::joined)
             .and_then(|a| a.shared(screen()))
             .ok_or("nopicture")?;
-        let pixels = copy(area)?;
+        let pixels = crate::indicator::without(|| copy(area))?;
         // A window that opened or moved meanwhile would be in the picture without a cover.
         let after = layers(place)?;
         if after == before {

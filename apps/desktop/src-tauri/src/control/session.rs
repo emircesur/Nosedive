@@ -30,6 +30,31 @@ struct State {
     /// Set by advice, so a waiting step is planned again.
     replan: bool,
 }
+impl State {
+    /// Whether these words answer the question on screen, and how.
+    fn answer(&mut self, text: &str, spoken: bool, by_voice: bool) -> Option<Result<()>> {
+        let name = approval(text)?;
+        let Some(offer) = &self.waiting else {
+            return name.is_empty().then_some(Err("noask"));
+        };
+        let named = names(&name, &offer.name);
+        // "Onayla düğmesine bas" is a new command, not an answer.
+        if !(named || name.is_empty() || offer.critical) {
+            return None;
+        }
+        Some(if spoken && !by_voice {
+            Err("byhand")
+        } else if spoken && !self.answering {
+            // Words that were already on their way cannot answer.
+            Err("early")
+        } else if offer.critical && !named {
+            Err("sayname")
+        } else {
+            self.approved = true;
+            Ok(())
+        })
+    }
+}
 /// The announced action. A critical one has to be named by a spoken or typed approval.
 struct Offer {
     token: String,
@@ -127,35 +152,13 @@ impl Session {
     /// `by_voice` is off for typed text and for people who turned spoken approval off.
     pub fn say(&self, text: &str, spoken: bool, by_voice: bool) -> Result<()> {
         let word = control_word(text);
-        let yes = approval(text);
         self.with(|s| {
             if s.stopped {
                 return Err("stopped");
             }
             s.held = false;
-            if let Some(name) = &yes {
-                match &s.waiting {
-                    None if name.is_empty() => return Err("noask"),
-                    Some(offer) => {
-                        let named = names(name, &offer.name);
-                        // "Onayla düğmesine bas" is a new command, not an answer.
-                        if named || name.is_empty() || offer.critical {
-                            if spoken && !by_voice {
-                                return Err("byhand");
-                            }
-                            // Words that were already on their way cannot answer.
-                            if spoken && !s.answering {
-                                return Err("early");
-                            }
-                            if offer.critical && !named {
-                                return Err("sayname");
-                            }
-                            s.approved = true;
-                            return Ok(());
-                        }
-                    }
-                    None => {}
-                }
+            if let Some(answer) = s.answer(text, spoken, by_voice) {
+                return answer;
             }
             match word {
                 Some(Intent::Stop) => {
@@ -181,6 +184,23 @@ impl Session {
                 }
             }
             Ok(())
+        })?
+    }
+    /// What a voice service heard. Only an answer to the question on screen or a word that
+    /// ends something counts here. Requests reach `say` on their own way.
+    pub fn answer(&self, text: &str, by_voice: bool) -> Result<bool> {
+        if control_word(text).is_some() {
+            return self.say(text, true, by_voice).map(|()| true);
+        }
+        self.with(|s| {
+            if s.stopped {
+                return Err("stopped");
+            }
+            if s.waiting.is_none() {
+                return Ok(false);
+            }
+            s.answer(text, true, by_voice)
+                .map_or(Ok(false), |a| a.map(|()| true))
         })?
     }
     pub fn hold(&self, talking: bool) -> Result<()> {
@@ -408,6 +428,27 @@ mod tests {
         assert_eq!(speak(&s, "bugün hava güzel"), Err("reading"));
         speak(&s, "onaylıyorum").unwrap();
         assert_eq!(allowed(&s, turn), Some(Ok(())));
+    }
+    #[test]
+    fn a_voice_service_cannot_approve_for_the_person() {
+        let t = Instant::now();
+        let s = Session::default();
+        let turn = heard(&s, "bir şeye bas");
+        assert_eq!(s.answer("izin ver", true), Ok(false));
+        s.offer(turn, "Dosyayı sil", true).unwrap();
+        let allowed = || s.poll(turn, &mut Countdown::new(Gate::Ask, t), t);
+        s.hold(true).unwrap();
+        // Its own request for the action carries no consent.
+        assert_eq!(s.say("izin ver dosyayı sil", true, false), Err("byhand"));
+        // The person's words do, by the same rules as always.
+        assert_eq!(s.answer("bugün hava güzel", true), Ok(false));
+        assert_eq!(s.answer("izin ver", true), Err("sayname"));
+        assert_eq!(s.answer("izin ver sil", false), Err("byhand"));
+        assert_eq!(allowed(), None);
+        assert_eq!(s.answer("izin ver sil", true), Ok(true));
+        assert_eq!(allowed(), Some(Ok(())));
+        assert_eq!(s.answer("vazgeç", true), Ok(true));
+        assert_eq!(allowed(), Some(Err("cancelled")));
     }
     #[test]
     fn talking_steers_a_running_task() {
