@@ -5,7 +5,7 @@ use std::{
     ptr::{null, null_mut},
     sync::{
         Mutex,
-        atomic::{AtomicBool, AtomicU32, Ordering},
+        atomic::{AtomicBool, AtomicU32, AtomicUsize, Ordering},
     },
     time::{Duration, Instant},
 };
@@ -32,6 +32,7 @@ static LEVEL: AtomicU32 = AtomicU32::new(0);
 static ASIDE: AtomicBool = AtomicBool::new(false);
 static CAPTURED: AtomicBool = AtomicBool::new(false);
 static VISIBLE: AtomicBool = AtomicBool::new(false);
+static WINDOW: AtomicUsize = AtomicUsize::new(0);
 
 const FLIGHT: Duration = Duration::from_millis(220);
 /// It stays where it clicked for this long, then returns to the pointer.
@@ -113,6 +114,10 @@ pub fn click(point: POINT) {
         }
         s.clicked = Some(now);
     });
+}
+/// Dash is no part of any app, so it neither covers a window nor belongs to one.
+pub fn is(hwnd: windows_sys::Win32::Foundation::HWND) -> bool {
+    !hwnd.is_null() && hwnd as usize == WINDOW.load(Ordering::SeqCst)
 }
 /// Keeps Dash out of the picture that `take` copies from the screen.
 pub fn without<T>(take: impl FnOnce() -> T) -> T {
@@ -235,6 +240,18 @@ fn scale_at(point: POINT) -> f32 {
     (x as f32 / 96.0).clamp(1.0, 3.0)
 }
 
+/// Before Windows 10 version 2004, the same setting shows a black box in pictures.
+fn can_exclude() -> bool {
+    let mut version = windows_sys::Win32::System::SystemInformation::OSVERSIONINFOW {
+        dwOSVersionInfoSize: size_of::<windows_sys::Win32::System::SystemInformation::OSVERSIONINFOW>(
+        ) as u32,
+        ..Default::default()
+    };
+    // SAFETY: a writable structure that carries its size.
+    let status = unsafe { windows_sys::Wdk::System::SystemServices::RtlGetVersion(&mut version) };
+    status == 0 && version.dwBuildNumber >= 19041
+}
+
 /// A layered window with its own picture memory.
 struct Canvas {
     hwnd: windows_sys::Win32::Foundation::HWND,
@@ -272,8 +289,10 @@ impl Canvas {
             if hwnd.is_null() {
                 return None;
             }
-            let hidden = SetWindowDisplayAffinity(hwnd, WDA_EXCLUDEFROMCAPTURE) != 0;
+            let hidden =
+                can_exclude() && SetWindowDisplayAffinity(hwnd, WDA_EXCLUDEFROMCAPTURE) != 0;
             CAPTURED.store(!hidden, Ordering::SeqCst);
+            WINDOW.store(hwnd as usize, Ordering::SeqCst);
             let dc = CreateCompatibleDC(null_mut());
             let mut bits = null_mut();
             let info = header(size.0, size.1);

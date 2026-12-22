@@ -72,6 +72,9 @@ fn layers(place: &Place) -> Result<Vec<(Area, bool)>> {
         .ok_or("closed")?;
     let mut out = Vec::new();
     for (i, &hwnd) in all[..=index].iter().enumerate().rev() {
+        if crate::indicator::is(hwnd) {
+            continue;
+        }
         let Some(area) = frame_of(hwnd) else { continue };
         let own = owner(hwnd) == Ok(place.pid);
         if own || covers(hwnd, area, &all[..i]) {
