@@ -8,7 +8,9 @@ import {
   liveDefaults,
   liveSetup,
   phantom,
+  routines,
   stopWord,
+  wakes,
 } from "../src/listen.ts";
 
 const frame = new Int16Array(512).fill(7);
@@ -56,11 +58,11 @@ test("subtitles for silence and its own echo are dropped", () => {
   assert.ok(!echoed("Kaydet", "Kaydetmek ister misin?"));
   assert.ok(!echoed("in", "aşağı in"));
 });
-test("live settings start careful and never run risky steps unasked", () => {
+test("live settings start careful and repair unknown values", () => {
   assert.deepEqual(liveSetup(null), liveDefaults);
   assert.deepEqual(liveSetup([1]), liveDefaults);
   const s = liveSetup({
-    high: "now",
+    high: "never",
     low: "sudo",
     seconds: 0,
     together: "yes",
@@ -81,4 +83,51 @@ test("history survives damaged entries and stays short", () => {
   assert.equal(deeds(Array(900).fill(ok)).length, 300);
   assert.equal(clock(65000), "1:05");
   assert.equal(clock(3725000), "1:02:05");
+});
+
+test("the wake phrase needs both words at the start", () => {
+  for (const [text, rest] of [
+    ["Hey Nose, aşağı in.", "aşağı in."],
+    ["Hey Noz! Ara'ya bas", "Ara'ya bas"],
+    ["hey nos", ""],
+    ["Heynoz sabah rutinini aç", "sabah rutinini aç"],
+    ["Hey, Nose. Scroll down", "Scroll down"],
+    ["Hey Nosedive", ""],
+  ])
+    assert.deepEqual(wakes(text), { hit: true, rest }, text);
+  for (const text of [
+    "",
+    "hey",
+    "Hey nasılsın",
+    "He knows that",
+    "Not hey nose",
+    "hey nostalji",
+    "nose",
+  ])
+    assert.equal(wakes(text).hit, false, text);
+});
+test("saved rules and commands survive damage", () => {
+  const setup = liveSetup({
+    high: "now",
+    voice: 0,
+    apps: [
+      { app: "a.exe", rule: "ask", x: 1 },
+      { app: "", rule: "ask" },
+      { app: "b", rule: "no" },
+      null,
+    ],
+  });
+  assert.equal(setup.high, "now");
+  assert.equal(setup.voice, true);
+  assert.deepEqual(setup.apps, [{ app: "a.exe", rule: "ask" }]);
+  assert.deepEqual(
+    routines([
+      { name: "a", steps: ["x"] },
+      { name: "b", steps: [] },
+      { name: 1, steps: ["x"] },
+      null,
+    ]),
+    [{ name: "a", steps: ["x"] }],
+  );
+  assert.deepEqual(routines("x"), []);
 });

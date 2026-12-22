@@ -418,7 +418,7 @@ mod assist;
 mod decision;
 mod flow;
 mod research;
-pub(super) use flow::{Place, converse};
+pub(super) use flow::{Place, Setup, Start, converse};
 fn perform(op: Operation, request: &Request, progress: &Channel<Value>) -> Result<&'static str> {
     let begin = Instant::now();
     let apartment = Apartment::open()?;

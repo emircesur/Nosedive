@@ -1,6 +1,6 @@
 //! Consent for one live session, shared by the window and the worker. The worker owns
 //! every desktop call and asks here before each one.
-use super::spoken::{Gate, Intent, Result, control_word};
+use super::spoken::{Gate, Intent, Result, approval, control_word, names};
 use std::{
     sync::{Condvar, Mutex},
     time::{Duration, Instant},
@@ -18,10 +18,18 @@ struct State {
     /// Changes with every sentence, so older work cannot act on newer intent.
     turn: u64,
     held: bool,
-    waiting: Option<String>,
+    waiting: Option<Offer>,
+    /// The current speech began after the question was shown.
+    answering: bool,
     approved: bool,
     dropped: bool,
     reading: bool,
+}
+/// The announced action. A critical one has to be named by a spoken or typed approval.
+struct Offer {
+    token: String,
+    name: String,
+    critical: bool,
 }
 #[derive(Default)]
 pub struct Session {
@@ -111,13 +119,39 @@ impl Session {
         });
     }
     /// A new sentence replaces a waiting action. "Stop" and "cancel" act at once.
-    pub fn say(&self, text: &str) -> Result<()> {
+    /// `by_voice` is off for typed text and for people who turned spoken approval off.
+    pub fn say(&self, text: &str, spoken: bool, by_voice: bool) -> Result<()> {
         let word = control_word(text);
+        let yes = approval(text);
         self.with(|s| {
             if s.stopped {
                 return Err("stopped");
             }
             s.held = false;
+            if let Some(name) = &yes {
+                match &s.waiting {
+                    None if name.is_empty() => return Err("noask"),
+                    Some(offer) => {
+                        let named = names(name, &offer.name);
+                        // "Onayla düğmesine bas" is a new command, not an answer.
+                        if named || name.is_empty() || offer.critical {
+                            if spoken && !by_voice {
+                                return Err("byhand");
+                            }
+                            // Words that were already on their way cannot answer.
+                            if spoken && !s.answering {
+                                return Err("early");
+                            }
+                            if offer.critical && !named {
+                                return Err("sayname");
+                            }
+                            s.approved = true;
+                            return Ok(());
+                        }
+                    }
+                    None => {}
+                }
+            }
             match word {
                 Some(Intent::Stop) => {
                     s.stopped = true;
@@ -139,7 +173,12 @@ impl Session {
         })?
     }
     pub fn hold(&self, talking: bool) -> Result<()> {
-        self.with(|s| s.held = talking)
+        self.with(|s| {
+            s.held = talking;
+            if talking {
+                s.answering = s.waiting.is_some();
+            }
+        })
     }
     pub fn cancel(&self) -> Result<()> {
         self.with(|s| {
@@ -149,7 +188,7 @@ impl Session {
     }
     pub fn approve(&self, token: &str) -> Result<()> {
         self.with(|s| {
-            if s.stopped || s.waiting.as_deref() != Some(token) {
+            if s.stopped || s.waiting.as_ref().is_none_or(|w| w.token != token) {
                 return Err("cancelled");
             }
             s.approved = true;
@@ -189,12 +228,17 @@ impl Session {
             Ok(())
         }
     }
-    pub fn offer(&self, turn: u64) -> Result<String> {
+    pub fn offer(&self, turn: u64, name: &str, critical: bool) -> Result<String> {
         self.current(turn)?;
         let token = uuid::Uuid::new_v4().to_string();
         self.with(|s| {
             s.approved = false;
-            s.waiting = Some(token.clone());
+            s.answering = false;
+            s.waiting = Some(Offer {
+                token: token.clone(),
+                name: name.to_owned(),
+                critical,
+            });
         })?;
         Ok(token)
     }
@@ -229,8 +273,16 @@ mod tests {
     fn at(start: Instant, ms: u64) -> Instant {
         start + Duration::from_millis(ms)
     }
+    fn typed(s: &Session, text: &str) -> Result<()> {
+        s.say(text, false, true)
+    }
+    /// A spoken sentence that starts now.
+    fn speak(s: &Session, text: &str) -> Result<()> {
+        s.hold(true).unwrap();
+        s.say(text, true, true)
+    }
     fn heard(s: &Session, text: &str) -> u64 {
-        s.say(text).unwrap();
+        typed(s, text).unwrap();
         s.next(Duration::ZERO).unwrap().unwrap().1
     }
     #[test]
@@ -275,7 +327,7 @@ mod tests {
         let t = Instant::now();
         let turn = heard(&s, "bas Sil");
         let mut c = Countdown::new(Gate::Ask, t);
-        let token = s.offer(turn).unwrap();
+        let token = s.offer(turn, "Sil", true).unwrap();
         assert_eq!(s.approve("other"), Err("cancelled"));
         assert_eq!(s.poll(turn, &mut c, t), None);
         s.approve(&token).unwrap();
@@ -283,8 +335,48 @@ mod tests {
         s.settle();
         assert_eq!(s.approve(&token), Err("cancelled"));
         // The next question starts without consent.
-        s.offer(turn).unwrap();
+        s.offer(turn, "Sil", true).unwrap();
         assert_eq!(s.poll(turn, &mut Countdown::new(Gate::Ask, t), t), None);
+    }
+    #[test]
+    fn a_voice_can_answer_only_the_question_it_heard() {
+        let t = Instant::now();
+        let ask = |s: &Session, name: &str, critical| {
+            let turn = heard(s, "bir şeye bas");
+            s.offer(turn, name, critical).unwrap();
+            turn
+        };
+        let allowed = |s: &Session, turn| s.poll(turn, &mut Countdown::new(Gate::Ask, t), t);
+        let s = Session::default();
+        assert_eq!(speak(&s, "izin ver"), Err("noask"));
+        let turn = ask(&s, "Gönder", false);
+        // This sentence began before the question.
+        assert_eq!(s.say("izin ver", true, true), Err("early"));
+        s.hold(true).unwrap();
+        assert_eq!(s.say("izin ver", true, false), Err("byhand"));
+        assert_eq!(allowed(&s, turn), None);
+        speak(&s, "İzin ver.").unwrap();
+        assert_eq!(allowed(&s, turn), Some(Ok(())));
+        // Deleting and paying have to be named.
+        let turn = ask(&s, "Dosyayı sil", true);
+        for text in ["izin ver", "izin ver gönder", "onayla düğmesine bas"] {
+            assert_eq!(speak(&s, text), Err("sayname"), "{text}");
+        }
+        assert_eq!(allowed(&s, turn), None);
+        speak(&s, "izin ver sil").unwrap();
+        assert_eq!(allowed(&s, turn), Some(Ok(())));
+        // The yes does not carry over.
+        s.settle();
+        let turn = ask(&s, "Dosyayı sil", true);
+        assert_eq!(allowed(&s, turn), None);
+        speak(&s, "izin verme").unwrap();
+        assert_eq!(allowed(&s, turn), Some(Err("cancelled")));
+        // During a long task only answers get through.
+        let turn = ask(&s, "Gönder", false);
+        s.reading(true).unwrap();
+        assert_eq!(speak(&s, "bugün hava güzel"), Err("reading"));
+        speak(&s, "onaylıyorum").unwrap();
+        assert_eq!(allowed(&s, turn), Some(Ok(())));
     }
     #[test]
     fn newer_words_win() {
@@ -292,11 +384,11 @@ mod tests {
         let t = Instant::now();
         let turn = heard(&s, "Kaydet'e bas");
         let mut c = Countdown::new(TWO, t);
-        s.offer(turn).unwrap();
-        s.say("Hayır, Ara'ya bas").unwrap();
+        s.offer(turn, "Kaydet", false).unwrap();
+        typed(&s, "Hayır, Ara'ya bas").unwrap();
         assert_eq!(s.poll(turn, &mut c, at(t, 9000)), Some(Err("replaced")));
         let turn = s.next(Duration::ZERO).unwrap().unwrap().1;
-        s.say("vazgeç").unwrap();
+        typed(&s, "vazgeç").unwrap();
         assert_eq!(s.current(turn), Err("cancelled"));
         // Cancelling keeps the session open for the next sentence.
         let turn = heard(&s, "aşağı in");
@@ -310,11 +402,11 @@ mod tests {
     fn stop_is_final() {
         let s = Session::default();
         let turn = heard(&s, "Elif yaz");
-        let token = s.offer(turn).unwrap();
-        s.say("Dur!").unwrap();
+        let token = s.offer(turn, "", false).unwrap();
+        typed(&s, "Dur!").unwrap();
         assert_eq!(s.current(turn), Err("stopped"));
         assert_eq!(s.approve(&token), Err("cancelled"));
-        assert_eq!(s.say("aşağı in"), Err("stopped"));
+        assert_eq!(typed(&s, "aşağı in"), Err("stopped"));
         assert!(s.next(Duration::ZERO).is_none());
     }
     #[test]
@@ -322,9 +414,9 @@ mod tests {
         let s = Session::default();
         let turn = heard(&s, "araştır güneş panelleri");
         s.reading(true).unwrap();
-        assert_eq!(s.say("bugün hava güzel"), Err("reading"));
+        assert_eq!(typed(&s, "bugün hava güzel"), Err("reading"));
         assert_eq!(s.current(turn), Ok(()));
-        s.say("vazgeç").unwrap();
+        typed(&s, "vazgeç").unwrap();
         assert_eq!(s.current(turn), Err("cancelled"));
     }
 }

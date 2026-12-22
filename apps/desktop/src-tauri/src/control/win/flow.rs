@@ -2,10 +2,11 @@
 //! asks the session before each. Control names are read, field contents never are.
 use super::*;
 use crate::control::{
+    notes,
     session::{Countdown, Hands, Session},
-    spoken::{self, Choice, Gate, Intent, Key, Policy, Risk},
+    spoken::{self, Choice, Gate, Intent, Key, Policy, Reverse, Risk, Routine},
 };
-use std::sync::Mutex;
+use std::{path::PathBuf, sync::Mutex};
 use windows::{
     Win32::{
         Foundation::HWND as UiaWindow,
@@ -204,6 +205,38 @@ fn editable(element: &IUIAutomationElement) -> bool {
                 .GetCurrentPattern(UIA_TextEditPatternId)
                 .is_ok_and(|p| !windows::core::Interface::as_raw(&p).is_null()),
         }
+    }
+}
+/// Static text next to a control, such as the question a "Yes" button answers. Walks up a
+/// few levels and stops at the page or window.
+fn nearby(client: &IUIAutomation2, element: &IUIAutomationElement) -> Result<String> {
+    // SAFETY: every reference stays in this apartment. Only names of text are read.
+    unsafe {
+        let walker = uia(client.ControlViewWalker())?;
+        let rule = uia(client
+            .CreatePropertyCondition(UIA_ControlTypePropertyId, &UIA_TextControlTypeId.0.into()))?;
+        let mut out = String::new();
+        let mut level = element.clone();
+        for _ in 0..4 {
+            let Ok(parent) = walker.GetParentElement(&level) else {
+                break;
+            };
+            let role = uia(parent.CurrentControlType())?;
+            out = uia(parent.CurrentName())?.to_string();
+            let texts = uia(parent.FindAll(TreeScope_Descendants, &rule))?;
+            let count = uia(texts.Length())?;
+            for i in 0..count.min(40) {
+                if let Ok(name) = texts.GetElement(i).and_then(|t| t.CurrentName()) {
+                    out.push(' ');
+                    out.push_str(&name.to_string());
+                }
+            }
+            if count > 12 || [UIA_WindowControlTypeId, UIA_DocumentControlTypeId].contains(&role) {
+                break;
+            }
+            level = parent;
+        }
+        Ok(clean(&out, 2000))
     }
 }
 fn describe(items: &[Item]) -> Vec<Value> {
@@ -448,6 +481,27 @@ fn windows_in_order() -> Vec<HWND> {
         .take(60)
         .collect()
 }
+/// The window the person is looking at, even when Nosedive itself has the focus.
+fn frontmost() -> Result<Place> {
+    // SAFETY: only described. `Place` refuses Nosedive, the desktop and protected apps.
+    let front = unsafe { GetForegroundWindow() };
+    match Place::of(front) {
+        Err("self" | "desktop") => windows_in_order()
+            .into_iter()
+            .find_map(|hwnd| match Place::of(hwnd) {
+                Err("self" | "desktop") => None,
+                other => Some(other),
+            })
+            .unwrap_or(Err("desktop")),
+        other => other,
+    }
+}
+fn today() -> String {
+    let mut now = windows_sys::Win32::Foundation::SYSTEMTIME::default();
+    // SAFETY: a valid writable value.
+    unsafe { windows_sys::Win32::System::SystemInformation::GetLocalTime(&mut now) };
+    format!("{:04}-{:02}-{:02}", now.wYear, now.wMonth, now.wDay)
+}
 fn find_window(name: &str) -> Result<Place> {
     let mut places: Vec<(Place, String)> = Vec::new();
     for hwnd in windows_in_order() {
@@ -544,6 +598,36 @@ pub(super) struct Worker<'a> {
     pub(super) place: Option<Place>,
     pub(super) progress: &'a dyn Fn(Value) -> Result<()>,
     talk: Vec<String>,
+    routines: Vec<Routine>,
+    /// Where answers are saved.
+    folder: Option<PathBuf>,
+    /// The last answer with its topic and sources.
+    pub(super) answer: Option<(String, String, Vec<Value>)>,
+    done: Option<Done>,
+}
+/// What the last action was, for "undo".
+struct Done {
+    intent: Intent,
+    kind: String,
+    label: String,
+    before: Option<Place>,
+    after: Option<Place>,
+}
+/// How a session finds its first window.
+pub enum Start {
+    /// The window under the pointer after three seconds.
+    Pick,
+    /// The one from last time.
+    Resume(Option<Place>),
+    /// The one in front, after "Hey Nose".
+    Front,
+}
+pub struct Setup {
+    pub policy: Policy,
+    pub model: Option<String>,
+    pub routines: Vec<Routine>,
+    pub folder: Option<PathBuf>,
+    pub start: Start,
 }
 
 impl Worker<'_> {
@@ -563,10 +647,19 @@ impl Worker<'_> {
         if gate == Gate::Now {
             return self.session.current(turn);
         }
-        let token = self.session.offer(turn)?;
+        // Actions without a label are approved by their own name, such as "enter".
+        let name = match what["label"].as_str() {
+            Some(label) if !label.is_empty() => label,
+            _ => what["action"].as_str().unwrap_or(""),
+        };
+        let token = self.session.offer(turn, name, risk == Risk::Critical)?;
         what["state"] = json!("pending");
         what["token"] = json!(token);
-        what["risk"] = json!(if risk == Risk::High { "high" } else { "medium" });
+        what["risk"] = json!(match risk {
+            Risk::Critical => "critical",
+            Risk::High => "high",
+            _ => "medium",
+        });
         what["ms"] = json!(match gate {
             Gate::Countdown(time) => Some(time.as_millis() as u64),
             _ => None,
@@ -642,9 +735,44 @@ impl Worker<'_> {
         })
     }
     fn rate(&self, intent: &Intent, label: &str) -> (Gate, Risk) {
+        self.rate_with(intent, label, "")
+    }
+    fn rate_with(&self, intent: &Intent, label: &str, around: &str) -> (Gate, Risk) {
         let app = self.place.as_ref().map_or("", |p| p.app.as_str());
-        let risk = spoken::risk(intent, label, app);
-        (self.policy.gate(intent, risk), risk)
+        let risk = spoken::risk(intent, label, app, around);
+        (self.policy.gate(intent, risk, app), risk)
+    }
+    /// The question a button or Enter would answer: window title and nearby text.
+    fn question(&self, place: &Place, element: Option<&IUIAutomationElement>) -> String {
+        // SAFETY: only described. The front window may be a dialog of the chosen one.
+        let front = unsafe { GetForegroundWindow() };
+        let mut out = title(if place.in_front() {
+            front
+        } else {
+            place.window()
+        });
+        if let Some(text) = element.and_then(|e| nearby(&self.client, e).ok()) {
+            out.push(' ');
+            out.push_str(&text);
+        }
+        out
+    }
+    /// Enter acts on whatever has the focus, so that is what gets rated.
+    fn enter(&self, place: &Place) -> (Gate, Risk) {
+        let mut label = String::new();
+        let mut around = self.question(place, None);
+        if place.in_front()
+            && let Ok(element) = focused(&self.client, place)
+        {
+            // SAFETY: the password flag was checked by `focused`.
+            label = unsafe { element.CurrentName() }
+                .map(|n| clean(&n.to_string(), 120))
+                .unwrap_or_default();
+            if !editable(&element) {
+                around = self.question(place, Some(&element));
+            }
+        }
+        self.rate_with(&Intent::Key(Key::Enter), &label, &around)
     }
 
     fn typing(
@@ -734,8 +862,13 @@ impl Worker<'_> {
                 items.swap_remove(i)
             }
         };
-        let (gate, risk) = self.rate(&Intent::Press(name.to_owned()), &item.label);
-        let what = json!({"action":"press","label":item.label,"app":place.app});
+        let around = if spoken::agrees(&item.label) {
+            self.question(place, Some(&item.element))
+        } else {
+            String::new()
+        };
+        let (gate, risk) = self.rate_with(&Intent::Press(name.to_owned()), &item.label, &around);
+        let what = json!({"action":"press","kind":item.kind,"label":item.label,"app":place.app});
         self.mark(&item);
         let agreed = self.consent(turn, gate, risk, what.clone());
         crate::indicator::set(false);
@@ -815,7 +948,11 @@ impl Worker<'_> {
             }
             Intent::Key(key) => {
                 let place = self.here()?;
-                let (gate, risk) = self.rate(&intent, "");
+                let (gate, risk) = if key == Key::Enter {
+                    self.enter(place)
+                } else {
+                    self.rate(&intent, "")
+                };
                 let what = json!({"action":key.name(),"app":place.app});
                 self.consent(turn, gate, risk, what.clone())?;
                 self.with_focus(turn, |place| {
@@ -829,20 +966,108 @@ impl Worker<'_> {
             Intent::Open(name) => self.opening(turn, &name),
             Intent::Switch(name) => {
                 let place = find_window(&name)?;
-                let what = json!({"action":"switch","label":title(place.window())});
-                let (gate, risk) = self.rate(&Intent::Switch(name), "");
-                self.consent(turn, gate, risk, what.clone())?;
-                self.free_hands(turn)?;
-                activate(&self.client, &place)?;
-                self.attach(place)?;
-                Ok(what)
+                self.go_to(turn, place)
             }
             Intent::Research(topic) => self.research(turn, &topic),
+            Intent::TakeBack => self.take_back(turn),
+            Intent::Note => self.save_note(),
         }
+    }
+    fn go_to(&mut self, turn: u64, place: Place) -> Result<Value> {
+        place.alive()?;
+        let what = json!({"action":"switch","label":title(place.window())});
+        let (gate, risk) = self.rate(&Intent::Switch(String::new()), "");
+        self.consent(turn, gate, risk, what.clone())?;
+        self.free_hands(turn)?;
+        activate(&self.client, &place)?;
+        self.attach(place)?;
+        Ok(what)
+    }
+    /// Act and remember enough to reverse it once.
+    fn perform(&mut self, turn: u64, intent: Intent, chosen: Option<Item>) -> Result<Value> {
+        let before = self.place.clone();
+        let what = self.act(turn, intent.clone(), chosen)?;
+        self.done = match intent {
+            Intent::TakeBack | Intent::Note => None,
+            intent => Some(Done {
+                intent,
+                kind: what["kind"].as_str().unwrap_or("").to_owned(),
+                label: what["label"].as_str().unwrap_or("").to_owned(),
+                before,
+                after: self.place.clone(),
+            }),
+        };
+        Ok(what)
+    }
+    fn take_back(&mut self, turn: u64) -> Result<Value> {
+        let undo = Intent::Key(Key::Undo);
+        // In another window than before, only its own undo makes sense.
+        let Some(done) = self.done.take().filter(|d| d.after == self.place) else {
+            return self.act(turn, undo, None);
+        };
+        let app = done.before.as_ref().map_or("", |p| p.app.as_str());
+        match spoken::take_back(&done.intent, &done.kind, &done.label, app) {
+            Reverse::Act(intent) => self.act(turn, intent, None),
+            Reverse::Window => {
+                let place = done.before.filter(|b| Some(b) != done.after.as_ref());
+                self.go_to(turn, place.ok_or("noundo")?)
+            }
+            Reverse::Nothing => Err("noundo"),
+        }
+    }
+    pub(super) fn save_note(&self) -> Result<Value> {
+        let (topic, text, sources) = self.answer.as_ref().ok_or("noanswer")?;
+        let folder = self.folder.as_ref().ok_or("note")?;
+        let name = notes::save(folder, &today(), topic, text, sources)?;
+        Ok(json!({"action":"note","label":name}))
+    }
+
+    /// Steps run in order, each with the consent it needs on its own. The first problem
+    /// ends the rest.
+    fn run_routine(&mut self, turn: u64, routine: &Routine) -> Result<Value> {
+        let limit = routine.steps.len();
+        for (i, step) in routine.steps.iter().enumerate() {
+            let step = step.clone();
+            (self.progress)(
+                json!({"state":"routine","title":routine.name,"step":i+1,"limit":limit}),
+            )?;
+            // Background talk must not end the routine. Research clears this flag.
+            self.session.reading(true)?;
+            let start = Instant::now();
+            let mut what = loop {
+                match self.perform(turn, step.clone(), None) {
+                    // The window or page may still be loading.
+                    Err("notfound" | "nofield" | "changed" | "covered")
+                        if i > 0 && start.elapsed() < Duration::from_secs(6) =>
+                    {
+                        self.pause(turn, 400)?;
+                    }
+                    other => break other?,
+                }
+            };
+            what["state"] = json!("done");
+            (self.progress)(what)?;
+            self.pause(turn, 350)?;
+        }
+        Ok(json!({"action":"routine","label":routine.name}))
+    }
+    fn pause(&self, turn: u64, ms: u64) -> Result<()> {
+        let end = Instant::now() + Duration::from_millis(ms);
+        while Instant::now() < end {
+            self.session.current(turn)?;
+            thread::sleep(Duration::from_millis(20));
+        }
+        Ok(())
     }
 
     /// Rules first. The model only sees sentences the rules do not know.
     fn sentence(&mut self, turn: u64, heard: &str) -> Result<Option<Value>> {
+        if let Some(found) = spoken::routine(heard, &self.routines) {
+            let routine = self.routines[found?].clone();
+            let result = self.run_routine(turn, &routine);
+            self.session.reading(false)?;
+            return result.map(Some);
+        }
         if let Some(intent) = spoken::interpret(heard) {
             // "Mavi yaz" may be a name the rules misread, so a failed match can still go
             // to the model below.
@@ -850,7 +1075,7 @@ impl Worker<'_> {
                 intent,
                 Intent::Press(_) | Intent::Open(_) | Intent::Switch(_)
             );
-            match self.act(turn, intent, None) {
+            match self.perform(turn, intent, None) {
                 Err("notfound") if retry && self.model.is_some() => {}
                 other => return other.map(Some),
             }
@@ -878,11 +1103,12 @@ impl Worker<'_> {
                 let old = self.talk.len().saturating_sub(6);
                 self.talk.drain(..old);
                 (self.progress)(json!({"state":"reply","text":text}))?;
+                self.answer = Some((heard.to_owned(), text, Vec::new()));
                 Ok(None)
             }
             Choice::Act(intent, i) => {
                 let item = i.map(|i| items.swap_remove(i));
-                self.act(turn, intent, item).map(Some)
+                self.perform(turn, intent, item).map(Some)
             }
         }
     }
@@ -893,9 +1119,7 @@ fn null_window() -> HWND {
 
 pub(in crate::control) fn converse(
     session: &Session,
-    policy: &Policy,
-    model: Option<String>,
-    resume: Option<Place>,
+    setup: Setup,
     memory: &Mutex<Option<Place>>,
     progress: &Channel<Value>,
 ) -> Result<()> {
@@ -904,12 +1128,13 @@ pub(in crate::control) fn converse(
     // SAFETY: larger windows and web pages answer more slowly than a single control.
     uia(unsafe { client.SetTransactionTimeout(4000) })?;
     let send = |event: Value| progress.send(event).map_err(|_| "stopped");
-    let place = match resume {
-        Some(place) => {
+    let place = match setup.start {
+        Start::Front => frontmost()?,
+        Start::Resume(Some(place)) => {
             place.alive()?;
             place
         }
-        None => {
+        Start::Pick | Start::Resume(None) => {
             send(json!({"state":"picking"}))?;
             let start = Instant::now();
             while start.elapsed() < PICK {
@@ -922,11 +1147,15 @@ pub(in crate::control) fn converse(
     let mut worker = Worker {
         client,
         session,
-        policy,
-        model,
+        policy: &setup.policy,
+        model: setup.model,
         place: None,
         progress: &send,
         talk: Vec::new(),
+        routines: setup.routines,
+        folder: setup.folder,
+        answer: None,
+        done: None,
     };
     worker.attach(place)?;
     serve(&mut worker, memory)
@@ -969,6 +1198,12 @@ pub(super) fn test_worker<'a>(
         place: None,
         progress,
         talk: Vec::new(),
+        routines: spoken::routines(&json!([
+            {"name":"Deneme rutini","steps":["Elif yaz","Nosedive test button'a bas"]}
+        ])),
+        folder: Some(std::env::temp_dir()),
+        answer: None,
+        done: None,
     }
 }
 #[cfg(test)]
@@ -1008,7 +1243,7 @@ pub(super) fn test_reading(client: IUIAutomation2) {
         thread::sleep(Duration::from_millis(200));
     };
     let session = Session::default();
-    session.say("test").unwrap();
+    session.say("test", false, true).unwrap();
     let turn = session.next(Duration::ZERO).unwrap().unwrap().1;
     let policy = Policy::default();
     let quiet = |_| Ok(());
@@ -1019,7 +1254,19 @@ pub(super) fn test_reading(client: IUIAutomation2) {
         pid,
         app: app_name(pid).unwrap(),
     });
-    assert!(spoken::browser(&worker.here().unwrap().app));
+    let place = worker.here().unwrap();
+    assert!(spoken::browser(&place.app));
+    let start = Instant::now();
+    let yes = loop {
+        let items = controls(&worker.client, place, 600).unwrap();
+        if let Some(item) = items.into_iter().find(|i| i.label == "Evet") {
+            break item;
+        }
+        assert!(start.elapsed() < Duration::from_secs(15), "no page button");
+        thread::sleep(Duration::from_millis(200));
+    };
+    let around = worker.question(place, Some(&yes.element));
+    assert!(around.contains("silmek istiyor musun"), "{around}");
     super::research::test_follow(&worker, turn);
 }
 /// Starts one accessory from the Start menu list and closes its window again.

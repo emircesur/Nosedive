@@ -166,6 +166,7 @@ fn main() {
             control::live_approve,
             control::session_start,
             control::session_say,
+            control::routine_check,
             control::session_hold,
             control::session_cancel,
             control::session_approve,

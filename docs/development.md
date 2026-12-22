@@ -58,5 +58,7 @@ To run the Windows WebView2 integration test after building the frontend, use `c
 
 1. Raise the version in `Cargo.toml`, `apps/desktop/src-tauri/Cargo.toml`, `tauri.conf.json`, `package.json` and `AndroidManifest.xml`. Raise `versionCode` too. Refresh the lockfiles with `cargo update --workspace` in both Rust projects and `npm install --package-lock-only` in `apps/desktop`.
 2. Describe the changes under a new heading in `CHANGELOG.md`. That section becomes the release notes.
-3. Merge to `main`. The [Release workflow](../.github/workflows/release.yml) tests, builds with Cargo, packages Windows x64 and saves a **draft** release with the ZIP and its checksum.
-4. Download the draft, try it on Windows, then press **Publish**. Publishing creates the tag. Until then each push to `main` refreshes the draft.
+3. Merge to `main`.
+4. Create the tag `v` plus the version, for example `v0.3.0`, on `main`. Either push it with `git tag v0.3.0 && git push origin v0.3.0`, or open **Releases → Draft a new release**, type the tag and press **Publish release**.
+
+The [Release workflow](../.github/workflows/release.yml) then tests, builds with Cargo, packages Windows x64 and publishes the release with the ZIP and its checksum. A tag that does not match the manifests stops it. To build a package without a release, run the workflow by hand from the **Actions** tab.

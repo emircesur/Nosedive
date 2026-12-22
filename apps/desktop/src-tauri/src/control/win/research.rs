@@ -119,7 +119,7 @@ impl Worker<'_> {
         let what = json!({"action":"research","label":topic});
         self.consent(
             turn,
-            self.policy.gate(&intent, Risk::Low),
+            self.policy.gate(&intent, Risk::Low, ""),
             Risk::Low,
             what.clone(),
         )?;
@@ -140,6 +140,17 @@ impl Worker<'_> {
         self.session.reading(false)?;
         let (text, sources) = result?;
         (self.progress)(json!({"state":"answer","text":text,"sources":sources}))?;
+        self.answer = Some((topic.to_owned(), text, sources));
+        if self.policy.notes {
+            let mut event = match self.save_note() {
+                Ok(what) => what,
+                Err(reason) => json!({"state":"failed","reason":reason}),
+            };
+            if event["state"].is_null() {
+                event["state"] = json!("done");
+            }
+            (self.progress)(event)?;
+        }
         Ok(what)
     }
 

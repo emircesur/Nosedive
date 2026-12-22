@@ -71,7 +71,56 @@
   background: var(--surface, #eef6f2);
   overflow-wrap: anywhere;
 }
-.flowPending[data-risk="high"] {
+.flowPending small {
+  font-size: 12.5px;
+  opacity: 0.85;
+}
+.setting.fixed {
+  display: flex;
+  margin: 7px 0 0;
+  font-size: 13px;
+}
+.routine {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 8px;
+}
+.routine span {
+  flex: 1;
+  min-width: 0;
+}
+.routine small {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  opacity: 0.7;
+}
+.routineForm {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 7px;
+  margin-top: 9px;
+}
+.routineForm input,
+.routineForm textarea {
+  flex: none;
+  min-height: 36px;
+  width: 100%;
+  box-sizing: border-box;
+  padding: 8px 11px;
+  border: 1px solid var(--hair, #0f3b2c2b);
+  border-radius: 11px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 13.5px;
+  resize: vertical;
+}
+.flowPending[data-risk="high"],
+.flowPending[data-risk="critical"] {
   box-shadow: inset 0 0 0 1.5px #f0a35e;
 }
 .flowPending .row {

@@ -18,7 +18,7 @@ Dash gives practical answers. Pip keeps them short. Sage teaches one step at a t
 
 ## Speech
 
-Choose Off, Answers or Answers & actions at first launch or in **Settings → Voice & motion**. These choices are saved per character. The mic stays off at startup. Actions use short status phrases. Speech cannot approve an action. An audio request can finish at the provider after local playback stops.
+Choose Off, Answers or Answers & actions at first launch or in **Settings → Voice & motion**. These choices are saved per character. The mic stays off at startup unless you turned on [Hey Nose](windows-control.md#hey-nose). Actions use short status phrases. Speech cannot approve an action. An audio request can finish at the provider after local playback stops.
 
 | Use | Local | Optional network |
 | --- | --- | --- |

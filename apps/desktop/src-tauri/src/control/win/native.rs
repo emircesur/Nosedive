@@ -419,6 +419,14 @@ fn live(ui: &Fixture, policy: &Value, sentences: &[&str]) -> Vec<Value> {
         if event["state"] == "pending" && event["risk"] == "high" {
             session.approve(event["token"].as_str().unwrap()).unwrap();
         }
+        if event["state"] == "pending" && event["risk"] == "critical" {
+            // Speech that starts now and names the action.
+            session.hold(true).unwrap();
+            assert_eq!(session.say("izin ver", true, true), Err("sayname"));
+            session.hold(true).unwrap();
+            let yes = format!("izin ver {}", event["label"].as_str().unwrap());
+            session.say(&yes, true, true).unwrap();
+        }
         log.lock().unwrap().push(event);
         Ok(())
     };
@@ -426,14 +434,14 @@ fn live(ui: &Fixture, policy: &Value, sentences: &[&str]) -> Vec<Value> {
     let mut worker = flow::test_worker(client, &session, &policy, &progress);
     worker.attach(place).unwrap();
     for sentence in sentences {
-        session.say(sentence).unwrap();
+        session.say(sentence, false, true).unwrap();
         flow::test_turn(&mut worker);
     }
     drop(worker);
     log.into_inner().unwrap()
 }
 fn rules(medium: &str) -> Value {
-    json!({"low":"now","medium":medium,"high":"ask","research":"now","seconds":1,"engine":"duckduckgo","together":false})
+    json!({"low":"now","medium":medium,"high":"ask","research":"now","seconds":1,"engine":"duckduckgo","together":false,"voice":true,"notes":false,"apps":[]})
 }
 fn last(log: &[Value]) -> (&str, &str) {
     let e = log.last().unwrap();
@@ -467,6 +475,44 @@ fn live_session() {
 
     let log = live(&ui, &rules("now"), &["Yazdır'a bas"]);
     assert_eq!(last(&log), ("failed", "notfound"));
+
+    // Deleting asks with the loosest settings, and "yes" is judged by its window.
+    let mut loose = rules("now");
+    loose["high"] = json!("now");
+    for (button, window) in [
+        (w!("Kaydı sil"), w!("Nosedive test")),
+        (w!("Evet"), w!("Kaydı sil")),
+    ] {
+        // SAFETY: changes only fixture texts.
+        unsafe {
+            SetWindowTextW(ui.button, button);
+            SetWindowTextW(ui.owner, window);
+        }
+        let name = if window == w!("Kaydı sil") {
+            "Evet'e bas"
+        } else {
+            "Kaydı sil'e bas"
+        };
+        CLICKS.store(0, Ordering::SeqCst);
+        let log = live(&ui, &loose, &[name]);
+        let asked = log.iter().find(|e| e["state"] == "pending").unwrap();
+        assert_eq!(asked["risk"], "critical", "{log:?}");
+        assert_eq!(last(&log), ("done", ""), "{log:?}");
+        thread::sleep(Duration::from_millis(150));
+        assert_eq!(CLICKS.load(Ordering::SeqCst), 1);
+    }
+    // SAFETY: restores the fixture texts.
+    unsafe {
+        SetWindowTextW(ui.button, w!("Nosedive test button"));
+        SetWindowTextW(ui.owner, w!("Nosedive test"));
+    }
+    CLICKS.store(0, Ordering::SeqCst);
+    let log = live(&ui, &rules("now"), &["deneme rutinini çalıştır"]);
+    let steps = log.iter().filter(|e| e["state"] == "routine").count();
+    assert_eq!((steps, last(&log)), (2, ("done", "")), "{log:?}");
+    thread::sleep(Duration::from_millis(150));
+    assert_eq!(CLICKS.load(Ordering::SeqCst), 1);
+    assert!(edit_value(&ui).contains("Elif"), "{}", edit_value(&ui));
 
     let log = live(&ui, &rules("now"), &["Türkçe ığüşöç yaz"]);
     assert_eq!(last(&log), ("done", ""), "{log:?}");
@@ -553,7 +599,7 @@ fn installed_programs_and_a_browser_page() {
             let body = if request[..size].starts_with(b"GET /next") {
                 "<title>Nosedive next</title><p>İkinci sayfa açıldı.</p>"
             } else {
-                "<title>Nosedive page</title><p>Paneller 22 derece eğim ister.</p><a href=/next>Kurulum rehberi</a> <a href=/x>Sign in</a>"
+                "<title>Nosedive page</title><p>Paneller 22 derece eğim ister.</p><a href=/next>Kurulum rehberi</a> <a href=/x>Sign in</a><div role=dialog aria-label=Onay><p>Bu kaydı silmek istiyor musun?</p><button>Evet</button></div>"
             };
             let page = format!("<!doctype html><meta charset=utf-8>{body}");
             let _ = write!(

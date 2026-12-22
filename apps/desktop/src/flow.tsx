@@ -12,11 +12,16 @@ import {
   echoed,
   liveSetup,
   phantom,
+  routines,
   stopWord,
+  wakes,
   type Deed,
   type LiveSetup,
+  type Routine,
+  type Rule,
 } from "./listen.ts";
 import { CopyReply, Rich } from "./message";
+import { Routines } from "./routines";
 import { Notch, type Bar, type Tab } from "./notch";
 import type { Sound } from "./voice";
 import { Avatar } from "./wave";
@@ -33,6 +38,7 @@ type Event = {
     | "reply"
     | "reading"
     | "yielding"
+    | "routine"
     | "answer"
     | "stopped";
   app?: string;
@@ -41,7 +47,7 @@ type Event = {
   label?: string;
   text?: string;
   token?: string;
-  risk?: "medium" | "high";
+  risk?: "medium" | "high" | "critical";
   ms?: number | null;
   reason?: string;
   step?: number;
@@ -63,6 +69,8 @@ const deed: Record<string, [string, string]> = {
   open: ["Aç", "Open"],
   switch: ["Pencereye geç", "Switch to"],
   research: ["Araştır", "Research"],
+  routine: ["Kayıtlı komut bitti", "Saved command finished"],
+  note: ["Notlara kaydedildi", "Saved to Documents\\Nosedive"],
   next_tab: ["Sonraki sekme", "Next tab"],
   previous_tab: ["Önceki sekme", "Previous tab"],
   new_tab: ["Yeni sekme", "New tab"],
@@ -103,6 +111,28 @@ const reasons: Record<string, [string, string]> = {
     "You took over. Nothing was done.",
   ],
   cancelled: ["Vazgeçildi.", "Cancelled."],
+  noask: ["Bekleyen bir onay yok.", "Nothing is waiting for approval."],
+  early: [
+    "Soruyu gördükten sonra tekrar söyle.",
+    "Say it again now that you see the question.",
+  ],
+  byhand: [
+    "Sesle onay kapalı. Düğmeye bas.",
+    "Spoken approval is off. Use the button.",
+  ],
+  sayname: [
+    "Silme ve ödemede işlemin adını da söyle.",
+    "Name the action too when it deletes or pays.",
+  ],
+  noundo: ["Bu işlem geri alınamıyor.", "This action cannot be undone."],
+  noanswer: [
+    "Kaydedilecek bir yanıt yok. Önce bir araştırma yap.",
+    "There is no answer to save. Research something first.",
+  ],
+  note: [
+    "Not dosyası Belgeler klasörüne yazılamadı.",
+    "Could not write the note to Documents.",
+  ],
   expired: ["Onay süresi doldu.", "The approval expired."],
   protected: [
     "Bu alan korumalı. Şifreleri kendin yaz.",
@@ -142,8 +172,8 @@ const reasons: Record<string, [string, string]> = {
     "The local model did not answer. Check Ollama.",
   ],
   reading: [
-    "Araştırma sürüyor. Bitirmek için “dur” de.",
-    "Research is running. Say “stop” to end it.",
+    "Bir iş sürüyor. Bırakmak için “vazgeç” de.",
+    "Still working. Say “cancel” to end it.",
   ],
   self: ["Nosedive dışında bir pencere seç.", "Pick a window of another app."],
   desktop: ["Masaüstü yerine bir pencere seç.", "Pick a window."],
@@ -158,6 +188,11 @@ const reasons: Record<string, [string, string]> = {
   ],
 };
 
+/** After "Hey Nose" or a command, the next sentence needs no phrase for this long. */
+const AWAKE = 20000;
+/** Programs used in live mode since the app started. Kept when this view closes. */
+const met = { programs: new Set<string>(), last: "" };
+
 export function Flow({
   tr,
   audio,
@@ -170,6 +205,8 @@ export function Flow({
   halt,
   talk,
   halted,
+  wake,
+  woken,
   onActive,
   onDock,
 }: {
@@ -189,6 +226,15 @@ export function Flow({
   talk: RefObject<((down: boolean) => void) | null>;
   /** Changes whenever everything was stopped. */
   halted: number;
+  /** "Hey Nose": whether it is on, possible, and how to change it. */
+  wake: {
+    on: boolean;
+    ready: boolean;
+    set: (on: boolean) => void;
+    done: () => void;
+  };
+  /** Set when the phrase was heard outside a session. */
+  woken: { id: number; rest: string } | null;
   onActive: (active: boolean) => void;
   onDock: () => void;
 }) {
@@ -198,7 +244,7 @@ export function Flow({
   );
   const [stage, enter] = useState<"off" | "picking" | "on">("off");
   const [place, locate] = useState({ app: "", title: "" });
-  const [previous, remember] = useState("");
+  const [previous, remember] = useState(met.last);
   const [now, show] = useState<Event | null>(null);
   const [heard, hear] = useState("");
   const [lines, write] = useState<Line[]>([]);
@@ -211,6 +257,15 @@ export function Flow({
     deeds(parsed<unknown>(localStorage.liveHistory, [])),
   );
   const [since, began] = useState(0);
+  const [saved, store] = useState<Routine[]>(() =>
+    routines(parsed<unknown>(localStorage.liveRoutines, [])),
+  );
+  /** With the wake phrase on, free speech counts until this time. */
+  const awake = useRef(0);
+  const asking = useRef(false);
+  asking.current = now?.state === "pending" && now.ms == null;
+  /** The command that came right after the wake phrase. */
+  const first = useRef("");
   const live = useRef(false);
   const run = useRef(0);
   const serial = useRef(0);
@@ -260,6 +315,13 @@ export function Flow({
       const app = (e.app ?? "").replace(/\.exe$/i, "");
       locate({ app, title: e.title ?? "" });
       remember(app);
+      met.last = app;
+      if (e.app) met.programs.add(e.app.toLowerCase());
+      if (first.current) {
+        const line = first.current;
+        first.current = "";
+        submitted.current(line, true);
+      }
       return;
     }
     if (e.state === "stopped") {
@@ -300,7 +362,7 @@ export function Flow({
     transcribe(false);
     onActive(false);
   }
-  async function start(resume = false) {
+  async function start(from: "pick" | "resume" | "front" = "pick", say = "") {
     if (live.current) return;
     live.current = true;
     const mine = ++run.current;
@@ -310,7 +372,10 @@ export function Flow({
     hear("");
     mute(false);
     began(Date.now());
-    enter("picking");
+    first.current = say;
+    awake.current = Date.now() + AWAKE;
+    if (from === "pick") enter("picking");
+    else enter("on");
     onActive(true);
     const progress = new Channel<Event>();
     progress.onmessage = (e) => {
@@ -326,9 +391,13 @@ export function Flow({
           seconds: setup.seconds,
           engine: setup.engine,
           together: setup.together,
+          voice: setup.voice,
+          notes: setup.notes,
+          apps: setup.apps,
         },
         model,
-        resume,
+        routines: saved,
+        from,
         progress,
       });
       if (setup.dock) onDock();
@@ -358,7 +427,12 @@ export function Flow({
     },
     [],
   );
-  function submit(raw: string) {
+  useEffect(() => {
+    if (!woken) return;
+    wake.done();
+    if (!live.current) void start("front", woken.rest);
+  }, [woken]);
+  function submit(raw: string, spoken = false) {
     const line = raw.trim();
     if (!line || !live.current) return;
     if (stopWord(line)) {
@@ -368,8 +442,8 @@ export function Flow({
     notify("");
     hear(line);
     last.current = line;
-    void invoke("session_say", { text: line.slice(0, 500) }).catch((reason) =>
-      notify(say(reasons[String(reason)] ?? reasons.unsupported)),
+    void invoke("session_say", { text: line.slice(0, 500), spoken }).catch(
+      (reason) => notify(say(reasons[String(reason)] ?? reasons.unsupported)),
     );
   }
 
@@ -379,6 +453,27 @@ export function Flow({
   sound.current = audio;
   const submitted = useRef(submit);
   submitted.current = submit;
+  const hearWords = useRef((_words: string) => {});
+  hearWords.current = (words) => {
+    const drop = () =>
+      void invoke("session_hold", { talking: false }).catch(() => {});
+    const { hit, rest } = wakes(words);
+    if (stopWord(words) || stopWord(rest)) {
+      halt();
+      return;
+    }
+    const open = !wake.on || asking.current || Date.now() < awake.current;
+    if (!hit && !open) {
+      drop();
+      return;
+    }
+    awake.current = Date.now() + AWAKE;
+    if (rest) submit(rest, true);
+    else {
+      drop();
+      notify(tr ? "Seni dinliyorum." : "I am listening.");
+    }
+  };
   useEffect(() => {
     if (!listening) return;
     const task = new AbortController();
@@ -428,7 +523,7 @@ export function Flow({
               (Date.now() < own.until && echoed(words, own.text))
             )
               hold(false);
-            else submitted.current(words);
+            else hearWords.current(words);
           } catch {
             if (task.signal.aborted) return;
             hold(false);
@@ -525,9 +620,13 @@ export function Flow({
                   ? "Anlamaya çalışıyorum"
                   : "Working it out"
                 : listening
-                  ? tr
-                    ? "Dinliyorum"
-                    : "Listening"
+                  ? wake.on
+                    ? tr
+                      ? "“Hey Nose” de"
+                      : "Say “Hey Nose”"
+                    : tr
+                      ? "Dinliyorum"
+                      : "Listening"
                   : tr
                     ? "Yazarak kullan"
                     : "Type a command";
@@ -567,7 +666,10 @@ export function Flow({
       </select>
     </label>
   );
-  const check = (key: "together" | "history" | "dock", label: string) => (
+  const check = (
+    key: "together" | "history" | "dock" | "voice" | "notes",
+    label: string,
+  ) => (
     <label className="setting" key={key}>
       {label}
       <input
@@ -580,6 +682,10 @@ export function Flow({
   const at = tr ? "Hemen yap" : "Right away";
   const wait = tr ? "Geri sayımla" : "After a countdown";
   const ask = tr ? "Bana sor" : "Ask me";
+
+  const programs = [
+    ...new Set([...setup.apps.map((a) => a.app), ...met.programs]),
+  ];
 
   const settings = (
     <>
@@ -595,10 +701,19 @@ export function Flow({
           ["now", at],
           ["ask", ask],
         ])}
-        {pick("high", tr ? "Sil, öde, gönder" : "Delete, pay and send", [
-          ["ask", ask],
-          ["countdown", wait],
-        ])}
+        {pick(
+          "high",
+          tr ? "Gönderme, giriş, kapatma" : "Send, sign in and close",
+          [
+            ["ask", ask],
+            ["countdown", wait],
+            ["now", at],
+          ],
+        )}
+        <p className="setting fixed">
+          {tr ? "Silme ve ödeme" : "Delete and pay"}
+          <b>{tr ? "Her zaman sorar" : "Always asks"}</b>
+        </p>
         {pick("research", tr ? "İnternette araştırma" : "Web research", [
           ["now", tr ? "Sormadan yap" : "Without asking"],
           ["ask", tr ? "Başlarken sor" : "Ask at the start"],
@@ -607,6 +722,12 @@ export function Flow({
           "seconds",
           tr ? "Geri sayım" : "Countdown",
           [1, 2, 3, 5, 10].map((n) => [n, n + (tr ? " saniye" : " s")]),
+        )}
+        {check(
+          "voice",
+          tr
+            ? "Sesle onay: “izin ver” diyebileyim"
+            : "Spoken approval: let me say “allow”",
         )}
         {pick("engine", tr ? "Arama motoru" : "Search engine", [
           ["duckduckgo", "DuckDuckGo"],
@@ -620,16 +741,72 @@ export function Flow({
             : "Work together: my mouse and keyboard do not cancel",
         )}
         {check(
+          "notes",
+          tr
+            ? "Araştırma sonuçlarını Belgeler\\Nosedive içine kaydet"
+            : "Save research answers to Documents\\Nosedive",
+        )}
+        {check(
           "dock",
           tr ? "Başlayınca üste sabitle" : "Dock to the top on start",
         )}
         {setup.high !== "ask" && (
           <p role="alert">
             {tr
-              ? "Sil, öde ve gönder düğmelerine geri sayım bitince sormadan basılır."
-              : "Delete, pay and send buttons are pressed when the countdown ends."}
+              ? "Mesaj gönderme gibi işlemler onayın olmadan yapılabilir."
+              : "Actions such as sending a message can run without your approval."}
           </p>
         )}
+      </details>
+      <details>
+        <summary>
+          {tr ? "Uygulamaya özel onay" : "Approval per app"}
+          {setup.apps.length > 0 && " · " + setup.apps.length}
+        </summary>
+        <p>
+          {tr
+            ? "Basma, yazma ve gönderme için geçerli. Silme ve ödeme burada da her zaman sorar."
+            : "Applies to pressing, typing and sending. Delete and pay always ask here too."}
+        </p>
+        {programs.length === 0 && (
+          <p>
+            {tr
+              ? "Bir uygulamada canlı modu kullanınca burada görünür."
+              : "An app appears here after you use live mode in it."}
+          </p>
+        )}
+        {programs.map((app) => (
+          <label className="setting" key={app}>
+            {app.replace(/\.exe$/, "")}
+            <select
+              value={setup.apps.find((a) => a.app === app)?.rule ?? ""}
+              onChange={(e) => {
+                const rest = setup.apps.filter((a) => a.app !== app);
+                const rule = e.target.value as Rule | "";
+                change({ apps: rule ? [...rest, { app, rule }] : rest });
+              }}
+            >
+              <option value="">{tr ? "Genel ayar" : "General setting"}</option>
+              <option value="ask">{ask}</option>
+              <option value="countdown">{wait}</option>
+              <option value="now">{at}</option>
+            </select>
+          </label>
+        ))}
+      </details>
+      <details>
+        <summary>
+          {tr ? "Kayıtlı komutlar" : "Saved commands"}
+          {saved.length > 0 && " · " + saved.length}
+        </summary>
+        <Routines
+          tr={tr}
+          list={saved}
+          save={(list) => {
+            store(list);
+            localStorage.liveRoutines = JSON.stringify(list);
+          }}
+        />
       </details>
       <details>
         <summary>
@@ -680,8 +857,8 @@ export function Flow({
     <>
       <p>
         {tr
-          ? "Bir pencere seç, sonra konuş ya da yaz. Yalnızca o pencerede çalışır."
-          : "Pick a window, then talk or type. It works only in that window."}
+          ? "Bir pencere seç, sonra konuş ya da yaz. Başka pencereye geçmek için “Chrome'a geç” de."
+          : "Pick a window, then talk or type. Say “switch to Chrome” to move to another one."}
       </p>
       <p className="samples">
         {(tr
@@ -705,6 +882,26 @@ export function Flow({
           disabled={voice}
         />
       </label>
+      <label className="setting">
+        {tr ? "“Hey Nose” deyince uyansın" : "Wake up on “Hey Nose”"}
+        <input
+          type="checkbox"
+          checked={wake.on}
+          disabled={!wake.on && !wake.ready}
+          onChange={(e) => wake.set(e.target.checked)}
+        />
+      </label>
+      {(wake.on || !wake.ready) && (
+        <p>
+          {!wake.ready
+            ? tr
+              ? "Bunun için Ses ve hareket ayarında yerel Whisper'ı seç."
+              : "This needs local Whisper in Voice & motion."
+            : tr
+              ? "Mikrofon, uygulama açık olduğu sürece dinler. Ses bu bilgisayardan çıkmaz. Öndeki pencerede başlar."
+              : "The microphone listens while the app is open. Audio stays on this computer. It starts in the window in front."}
+        </p>
+      )}
       {!model && (
         <p>
           {tr
@@ -716,7 +913,7 @@ export function Flow({
         {tr ? "Pencere seç ve başla" : "Pick a window and start"}
       </button>
       {previous && (
-        <button className="small" onClick={() => void start(true)}>
+        <button className="small" onClick={() => void start("resume")}>
           {(tr ? "Devam et · " : "Continue · ") + previous}
         </button>
       )}
@@ -731,7 +928,9 @@ export function Flow({
             ? tr
               ? "3 saniye"
               : "3 seconds"
-            : place.app + (place.title ? " · " + place.title : "")}
+            : !place.app
+              ? "…"
+              : place.app + (place.title ? " · " + place.title : "")}
         </span>
         {cloud && listening && (
           <span className="elapsed">{clock(Date.now() - since)}</span>
@@ -745,6 +944,19 @@ export function Flow({
       {now?.state === "pending" && (
         <div className="flowPending" data-risk={now.risk} role="alert">
           <strong>{named(now)}</strong>
+          {now.ms == null && setup.voice && listening && (
+            <small>
+              {(tr ? "Ya da söyle: “izin ver" : "Or say: “allow") +
+                (now.risk === "critical"
+                  ? " " +
+                    (now.label || now.action || "")
+                      .split(" ")
+                      .slice(0, 3)
+                      .join(" ")
+                  : "") +
+                "”"}
+            </small>
+          )}
           {now.ms != null && (
             <i
               key={now.token}
@@ -775,6 +987,11 @@ export function Flow({
           </div>
         </div>
       )}
+      {now?.state === "routine" && (
+        <p className="flowReading">
+          {now.title} · {now.step}/{now.limit}
+        </p>
+      )}
       {now?.state === "reading" && <p className="flowReading">{now.title}</p>}
       {lines.length > 0 && (
         <div className="flowLines" aria-live="polite">
@@ -792,6 +1009,18 @@ export function Flow({
                         </li>
                       ))}
                     </ul>
+                  )}
+                  {stage === "on" && (
+                    <button
+                      className="small"
+                      onClick={() =>
+                        submitted.current(
+                          tr ? "notlara kaydet" : "save to notes",
+                        )
+                      }
+                    >
+                      {tr ? "Notlara kaydet" : "Save to notes"}
+                    </button>
                   )}
                   <CopyReply
                     tr={tr}

@@ -100,6 +100,10 @@ pub enum Intent {
     Open(String),
     Switch(String),
     Research(String),
+    /// Reverses the last action where that is possible.
+    TakeBack,
+    /// Saves the last answer as a text file.
+    Note,
 }
 
 /// Case and Turkish i folding, punctuation to spaces.
@@ -125,9 +129,43 @@ pub fn control_word(text: &str) -> Option<Intent> {
         | "stop it" | "stop now" | "acil dur" | "emergency stop" | "canli modu kapat"
         | "stop listening" | "dinlemeyi birak" => Some(Intent::Stop),
         "iptal" | "iptal et" | "vazgeç" | "vazgeçtim" | "hayir" | "yapma" | "bekle" | "cancel"
-        | "never mind" | "no" | "don t" | "wait" => Some(Intent::Cancel),
+        | "never mind" | "no" | "don t" | "wait" | "izin verme" | "onaylama" | "reddet"
+        | "deny" | "reject" | "don t allow" => Some(Intent::Cancel),
         _ => None,
     }
+}
+
+/// "İzin ver" gives an empty name, "izin ver: Sil" gives the named action.
+pub fn approval(text: &str) -> Option<String> {
+    let words = plain(text);
+    [
+        "izin veriyorum",
+        "izin ver",
+        "onayliyorum",
+        "onayla",
+        "allow once",
+        "allow",
+        "i approve",
+        "approve",
+    ]
+    .iter()
+    .find_map(|yes| {
+        if words == *yes {
+            return Some(String::new());
+        }
+        words
+            .strip_prefix(yes)
+            .and_then(|rest| rest.strip_prefix(' '))
+            .or_else(|| words.strip_suffix(yes)?.strip_suffix(' '))
+            .map(str::to_owned)
+    })
+}
+/// The spoken name is part of the announced action, as whole words.
+pub fn names(spoken: &str, label: &str) -> bool {
+    let label = format!(" {} ", plain(label));
+    variants(spoken)
+        .iter()
+        .any(|v| v.chars().count() >= 2 && label.contains(&format!(" {v} ")))
 }
 
 fn trimmed(text: &str) -> &str {
@@ -204,7 +242,28 @@ pub fn interpret(input: &str) -> Option<Intent> {
         "enter" | "enter a bas" | "entera bas" | "enter bas" | "press enter" | "hit enter" => {
             Intent::Key(Key::Enter)
         }
-        "geri al" | "undo" | "undo that" => Intent::Key(Key::Undo),
+        "geri al"
+        | "son işlemi geri al"
+        | "bunu geri al"
+        | "undo"
+        | "undo that"
+        | "take that back" => Intent::TakeBack,
+        "kontrol z" | "control z" | "ctrl z" => Intent::Key(Key::Undo),
+        "notlara kaydet"
+        | "nota kaydet"
+        | "not olarak kaydet"
+        | "bunu not al"
+        | "bunu notlara kaydet"
+        | "not dosyasina kaydet"
+        | "sonucu kaydet"
+        | "sonucu notlara kaydet"
+        | "araştirmayi kaydet"
+        | "araştirmayi notlara kaydet"
+        | "save to notes"
+        | "save it to notes"
+        | "save this as a note"
+        | "save the answer"
+        | "save the research" => Intent::Note,
         "yinele" | "redo" => Intent::Key(Key::Redo),
         _ => return phrase(original, &words),
     };
@@ -327,6 +386,11 @@ fn variants(name: &str) -> Vec<String> {
         "uygulamasina",
         "penceresine",
         "programini",
+        "rutinini",
+        "rutini",
+        "komutunu",
+        "komutu",
+        "routine",
         "button",
         "link",
         "tab",
@@ -392,8 +456,10 @@ pub enum Risk {
     Low,
     /// Changes something the user can usually see and undo.
     Medium,
-    /// Sends, deletes, pays, signs in or runs a command.
+    /// Sends, signs in, closes something or types into a terminal.
     High,
+    /// Deletes, pays or runs a command. No setting turns the question off.
+    Critical,
 }
 
 /// Programs where typed text or a key can run a command.
@@ -467,36 +533,219 @@ pub fn off_limits(app: &str) -> bool {
     .iter()
     .any(|name| app.contains(name))
 }
-fn payment(label: &str) -> bool {
-    let label = plain(label);
-    [
-        "cvv",
-        "cvc",
-        "iban",
+/// Words for deleting and paying. Matched by the start of a word, so "Silver" and the
+/// Turkish "Paylaş" stay out.
+fn irreversible(text: &str) -> bool {
+    let text = plain(text);
+    let word = text.split(' ').any(|w| {
+        [
+            "delete",
+            "deleting",
+            "deletion",
+            "remov",
+            "trash",
+            "erase",
+            "wipe",
+            "purge",
+            "discard",
+            "uninstall",
+            "buy",
+            "order",
+            "purchas",
+            "payment",
+            "paypal",
+            "checkout",
+            "transfer",
+            "withdraw",
+            "donat",
+            "kaldir",
+            "çöp",
+            "boşalt",
+            "satin",
+            "sipariş",
+            "öde",
+            "havale",
+            "bağiş",
+            "iban",
+            "cvv",
+            "cvc",
+        ]
+        .iter()
+        .any(|start| w.starts_with(start))
+            || w == "pay"
+            || (w.starts_with("sil")
+                && ![
+                    "silver", "silen", "silic", "silk", "silah", "silindir", "silo",
+                ]
+                .iter()
+                .any(|other| w.starts_with(other)))
+    });
+    word || [
+        "send money",
+        "para gönder",
+        "para yatir",
+        "para çek",
         "kart numar",
         "card number",
-        "checkout",
-        "ödeme",
+        "close account",
+        "hesabi kapat",
     ]
     .iter()
-    .any(|w| label.contains(w))
+    .any(|phrase| text.contains(phrase))
+}
+/// Buttons that agree to whatever the text around them says.
+pub fn agrees(label: &str) -> bool {
+    plain(label).split(' ').any(|w| {
+        [
+            "evet", "yes", "tamam", "ok", "okay", "onayla", "confirm", "devam", "continue",
+            "tamamla", "complete", "uygula", "apply", "bitir", "finish", "proceed",
+        ]
+        .contains(&w)
+    })
 }
 
-/// Decided from the real target, never from what a model says about it.
-pub fn risk(intent: &Intent, label: &str, app: &str) -> Risk {
-    let high = nosedive_safety::sensitive(label) || payment(label);
+/// Decided from the real target, never from what a model says about it. `around` holds the
+/// window title and the text next to a button that only agrees.
+pub fn risk(intent: &Intent, label: &str, app: &str, around: &str) -> Risk {
+    let high = nosedive_safety::sensitive(label);
+    let enter = *intent == Intent::Key(Key::Enter);
     match intent {
         Intent::Stop | Intent::Cancel | Intent::Scroll(_) | Intent::Switch(_) => Risk::Low,
+        Intent::TakeBack | Intent::Note => Risk::Low,
+        // Research only follows links and reads.
+        Intent::Research(_) => Risk::Low,
         Intent::Key(k) if k.harmless() && (browser(app) || !k.for_tabs()) => Risk::Low,
-        Intent::Key(Key::Enter) if sends_on_enter(app) => Risk::High,
+        Intent::Key(_) if enter && runs_commands(app) => Risk::Critical,
+        Intent::Key(_) | Intent::Press(_) | Intent::Type { .. } | Intent::Open(_)
+            if irreversible(label) || ((enter || agrees(label)) && irreversible(around)) =>
+        {
+            Risk::Critical
+        }
+        Intent::Key(_) if enter && sends_on_enter(app) => Risk::High,
         Intent::Key(_) | Intent::Press(_) | Intent::Type { .. } if high || runs_commands(app) => {
             Risk::High
         }
         Intent::Open(_) if high => Risk::High,
         Intent::Key(_) | Intent::Press(_) | Intent::Type { .. } | Intent::Open(_) => Risk::Medium,
-        // Research only follows links and reads.
-        Intent::Research(_) => Risk::Low,
     }
+}
+
+/// What "undo" means after an action.
+#[derive(Debug, PartialEq)]
+pub enum Reverse {
+    Act(Intent),
+    /// Return to the window used before.
+    Window,
+    Nothing,
+}
+pub fn take_back(done: &Intent, kind: &str, label: &str, app: &str) -> Reverse {
+    use Key::*;
+    let undo = || Reverse::Act(Intent::Key(Undo));
+    let key = |k| Reverse::Act(Intent::Key(k));
+    match done {
+        Intent::Scroll(lines) => Reverse::Act(Intent::Scroll(-lines)),
+        Intent::Key(k) => match k {
+            NextTab => key(PreviousTab),
+            PreviousTab => key(NextTab),
+            NewTab if browser(app) => key(CloseTab),
+            CloseTab if browser(app) => key(ReopenTab),
+            Key::Back => key(Forward),
+            Forward => key(Key::Back),
+            ZoomIn => key(ZoomOut),
+            ZoomOut => key(ZoomIn),
+            Undo => key(Redo),
+            Redo | Enter => undo(),
+            _ => Reverse::Nothing,
+        },
+        Intent::Type { .. } => undo(),
+        Intent::Press(_) => match kind {
+            "link" if browser(app) => key(Key::Back),
+            "checkbox" => Reverse::Act(Intent::Press(label.to_owned())),
+            "button" | "menu" if !browser(app) => undo(),
+            _ => Reverse::Nothing,
+        },
+        Intent::Open(_) | Intent::Switch(_) | Intent::Research(_) => Reverse::Window,
+        _ => Reverse::Nothing,
+    }
+}
+
+/// Explicit commands saved under one name.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Routine {
+    pub name: String,
+    pub steps: Vec<Intent>,
+}
+pub const MAX_STEPS: usize = 10;
+pub const MAX_ROUTINES: usize = 20;
+/// Position 0 is the name, then come the steps. Only commands that work without a model
+/// are accepted, so a routine does the same thing every time.
+pub fn problems(name: &str, steps: &[String]) -> Vec<usize> {
+    let simple = |i: &Intent| matches!(i, Intent::Stop | Intent::Cancel);
+    let taken = interpret(name).is_some_and(|i| {
+        simple(&i)
+            || matches!(
+                i,
+                Intent::Key(_) | Intent::Scroll(_) | Intent::TakeBack | Intent::Note
+            )
+    });
+    let mut out = Vec::new();
+    if !(2..=40).contains(&plain(name).chars().count()) || taken || approval(name).is_some() {
+        out.push(0);
+    }
+    out.extend((0..steps.len()).filter_map(|i| {
+        let fine = i < MAX_STEPS && interpret(&steps[i]).is_some_and(|step| !simple(&step));
+        (!fine).then_some(i + 1)
+    }));
+    out
+}
+pub fn routines(raw: &Value) -> Vec<Routine> {
+    let read = |item: &Value| {
+        let name = item["name"].as_str()?.trim().to_owned();
+        let steps: Vec<String> = item["steps"]
+            .as_array()?
+            .iter()
+            .filter_map(|s| s.as_str().map(str::to_owned))
+            .collect();
+        if steps.is_empty() || !problems(&name, &steps).is_empty() {
+            return None;
+        }
+        let steps = steps.iter().filter_map(|s| interpret(s)).collect();
+        Some(Routine { name, steps })
+    };
+    let list = raw.as_array().map_or(&[][..], Vec::as_slice);
+    list.iter().take(MAX_ROUTINES).filter_map(read).collect()
+}
+/// "Sabah rutinini aç", "sabah rutini" or "run morning routine".
+pub fn routine(heard: &str, list: &[Routine]) -> Option<Result<usize>> {
+    let heard = trimmed(heard);
+    let words = plain(heard);
+    if words.is_empty() {
+        return None;
+    }
+    if let Some(i) = list.iter().position(|r| plain(&r.name) == words) {
+        return Some(Ok(i));
+    }
+    let first = words.split(' ').next()?;
+    let last = words.split(' ').next_back()?;
+    let rest = if ["çaliştir", "başlat", "aç", "yap", "uygula"].contains(&last) {
+        without_last(heard, 1)
+    } else if ["run", "start", "open", "do"].contains(&first) {
+        without_first(heard, 1)
+    } else {
+        return None;
+    };
+    let said = variants(rest);
+    let mut hits = (0..list.len()).filter(|&i| {
+        variants(&list[i].name)
+            .iter()
+            .any(|name| said.contains(name))
+    });
+    let i = hits.next()?;
+    Some(if hits.next().is_none() {
+        Ok(i)
+    } else {
+        Err("ambiguous")
+    })
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -515,6 +764,12 @@ pub struct Policy {
     pub engine: &'static str,
     /// The person keeps working. Their input delays an action instead of dropping it.
     pub together: bool,
+    /// Spoken words may answer a question. Typing and clicking always can.
+    pub voice: bool,
+    /// Every research answer is also saved as a file.
+    pub notes: bool,
+    /// Programs with their own rule for everything between low and critical.
+    apps: Vec<(String, Gate)>,
 }
 impl Default for Policy {
     fn default() -> Self {
@@ -526,6 +781,9 @@ impl Default for Policy {
             research: Gate::Now,
             engine: "duckduckgo",
             together: false,
+            voice: true,
+            notes: false,
+            apps: Vec::new(),
         }
     }
 }
@@ -536,22 +794,32 @@ impl Policy {
             .as_u64()
             .filter(|s| (1..=10).contains(s))
             .ok_or("invalid")?;
-        let gate = |name: &str| match raw[name].as_str() {
+        let rule = |value: &Value| match value.as_str() {
             Some("now") => Ok(Gate::Now),
             Some("countdown") => Ok(Gate::Countdown(Duration::from_secs(seconds))),
             Some("ask") => Ok(Gate::Ask),
             _ => Err("invalid"),
         };
-        let high = gate("high")?;
-        if high == Gate::Now {
-            return Err("invalid");
-        }
+        let flag = |name: &str| raw[name].as_bool().ok_or("invalid");
+        let apps = raw["apps"]
+            .as_array()
+            .filter(|list| list.len() <= 50)
+            .ok_or("invalid")?
+            .iter()
+            .map(|item| {
+                let app = item["app"].as_str().filter(|a| !a.is_empty());
+                Ok((app.ok_or("invalid")?.to_lowercase(), rule(&item["rule"])?))
+            })
+            .collect::<Result<_>>()?;
         Ok(Self {
-            low: gate("low")?,
-            medium: gate("medium")?,
-            high,
-            research: gate("research")?,
-            together: raw["together"].as_bool().ok_or("invalid")?,
+            low: rule(&raw["low"])?,
+            medium: rule(&raw["medium"])?,
+            high: rule(&raw["high"])?,
+            research: rule(&raw["research"])?,
+            together: flag("together")?,
+            voice: flag("voice")?,
+            notes: flag("notes")?,
+            apps,
             engine: match raw["engine"].as_str() {
                 Some("duckduckgo") => "duckduckgo",
                 Some("google") => "google",
@@ -560,14 +828,30 @@ impl Policy {
             },
         })
     }
-    pub fn gate(&self, intent: &Intent, risk: Risk) -> Gate {
+    pub fn gate(&self, intent: &Intent, risk: Risk, app: &str) -> Gate {
+        // First, so nothing below can loosen it.
+        if risk == Risk::Critical {
+            return Gate::Ask;
+        }
         if matches!(intent, Intent::Research(_)) {
             return self.research;
         }
-        match risk {
-            Risk::Low => self.low,
-            Risk::Medium => self.medium,
-            Risk::High => self.high,
+        if risk == Risk::Low {
+            return self.low;
+        }
+        // Opening a program is not an action inside the current one.
+        if !matches!(intent, Intent::Open(_))
+            && let Some((_, own)) = self
+                .apps
+                .iter()
+                .find(|(name, _)| *name == app.to_lowercase())
+        {
+            return *own;
+        }
+        if risk == Risk::High {
+            self.high
+        } else {
+            self.medium
         }
     }
     pub fn search(&self, query: &str) -> Result<String> {
@@ -642,6 +926,7 @@ pub fn choice(raw: &Value, heard: &str, controls: &[Value]) -> Result<Choice> {
         }
         "scroll_down" => Choice::Act(Intent::Scroll(3), None),
         "scroll_up" => Choice::Act(Intent::Scroll(-3), None),
+        "undo" => Choice::Act(Intent::TakeBack, None),
         name => Choice::Act(Intent::Key(Key::named(name).ok_or("invalid")?), None),
     })
 }
@@ -687,7 +972,7 @@ pub fn followable(label: &str) -> bool {
     let name = plain(label);
     name.chars().count() >= 4
         && !nosedive_safety::sensitive(label)
-        && !payment(label)
+        && !irreversible(label)
         && ![
             "download",
             "indir",
@@ -734,7 +1019,8 @@ mod tests {
         );
         assert_eq!(interpret("Yaz merhaba dünya"), typed("merhaba dünya", None));
         assert_eq!(interpret("Enter'a bas"), Some(Intent::Key(Key::Enter)));
-        assert_eq!(interpret("Geri al"), Some(Intent::Key(Key::Undo)));
+        assert_eq!(interpret("Geri al"), Some(Intent::TakeBack));
+        assert_eq!(interpret("Notlara kaydet."), Some(Intent::Note));
         assert_eq!(interpret("Geri"), Some(Intent::Key(Key::Back)));
         assert_eq!(
             interpret("Hesap makinesini aç"),
@@ -798,7 +1084,7 @@ mod tests {
     #[test]
     fn risk_follows_the_real_target() {
         let p = Policy::default();
-        let gate = |i: &Intent, label: &str, app: &str| p.gate(i, risk(i, label, app));
+        let gate = |i: &Intent, label: &str, app: &str| p.gate(i, risk(i, label, app, ""), app);
         let wait = Gate::Countdown(Duration::from_secs(2));
         let any = Intent::Press("x".into());
         assert_eq!(gate(&Intent::Scroll(3), "", "a.exe"), Gate::Now);
@@ -828,21 +1114,76 @@ mod tests {
         assert_eq!(gate(&Intent::Research("x".into()), "", ""), Gate::Now);
         assert!(off_limits("KeePassXC.exe") && !off_limits("notepad.exe"));
     }
+    fn loose() -> Value {
+        json!({"low":"now","medium":"now","high":"now","research":"now","seconds":1,"engine":"bing","together":true,"voice":true,"notes":false,
+            "apps":[{"app":"Shop.exe","rule":"now"},{"app":"mail.exe","rule":"ask"}]})
+    }
     #[test]
-    fn settings_never_run_high_risk_unasked() {
-        let mut raw = json!({"low":"now","medium":"countdown","high":"ask","research":"now","seconds":2,"engine":"duckduckgo","together":false});
+    fn no_setting_stops_the_question_for_deleting_and_paying() {
+        let p = Policy::read(&loose()).unwrap();
+        let press = Intent::Press("x".into());
+        let enter = Intent::Key(Key::Enter);
+        let gate = |i: &Intent, label: &str, app: &str, around: &str| {
+            p.gate(i, risk(i, label, app, around), app)
+        };
+        for label in [
+            "Sil",
+            "SİL",
+            "Kalıcı olarak sil",
+            "Çöp Kutusunu Boşalt",
+            "Kaldır",
+            "Şimdi öde",
+            "Satın Al",
+            "Siparişi tamamla",
+            "Delete forever",
+            "Remove",
+            "Pay now",
+            "Buy",
+            "Place order",
+            "Checkout",
+            "Kart numarası",
+        ] {
+            assert_eq!(gate(&press, label, "shop.exe", ""), Gate::Ask, "{label}");
+        }
+        // "Yes" means whatever the dialog says.
+        for (label, around) in [
+            ("Evet", "Bu dosyayı silmek istiyor musun?"),
+            ("OK", "Delete 3 items"),
+            ("Devam et", "Ödeme"),
+        ] {
+            assert_eq!(
+                gate(&press, label, "shop.exe", around),
+                Gate::Ask,
+                "{label}"
+            );
+            assert_eq!(gate(&enter, "", "shop.exe", around), Gate::Ask, "{around}");
+        }
+        assert_eq!(gate(&enter, "", "pwsh.exe", ""), Gate::Ask);
+        // Everything else follows the settings.
+        for label in ["Gönder", "Paylaş", "Silver", "Kapat", "Evet"] {
+            assert_eq!(gate(&press, label, "shop.exe", ""), Gate::Now, "{label}");
+        }
+        assert_eq!(gate(&press, "Ara", "MAIL.exe", ""), Gate::Ask);
+        assert_eq!(gate(&press, "Ara", "other.exe", ""), Gate::Now);
+        let open = Intent::Open("x".into());
+        assert_eq!(gate(&open, "Notepad", "mail.exe", ""), Gate::Now);
+    }
+    #[test]
+    fn damaged_settings_are_refused() {
+        let raw = json!({"low":"now","medium":"countdown","high":"ask","research":"now","seconds":2,"engine":"duckduckgo","together":false,"voice":true,"notes":false,"apps":[]});
         assert_eq!(Policy::read(&raw), Ok(Policy::default()));
-        raw["high"] = json!("countdown");
-        assert!(Policy::read(&raw).is_ok());
-        raw["high"] = json!("now");
-        assert!(Policy::read(&raw).is_err());
         for (key, bad) in [
             ("low", json!("yes")),
+            ("high", json!(null)),
             ("seconds", json!(0)),
             ("together", json!("yes")),
+            ("voice", json!(null)),
             ("engine", json!("https://evil.example")),
+            ("apps", json!(null)),
+            ("apps", json!([{"app":"a.exe","rule":"never"}])),
+            ("apps", json!([{"app":"","rule":"ask"}])),
         ] {
-            let mut raw = json!({"low":"now","medium":"now","high":"ask","research":"ask","seconds":1,"engine":"bing","together":true});
+            let mut raw = loose();
             assert!(Policy::read(&raw).is_ok());
             raw[key] = bad;
             assert!(Policy::read(&raw).is_err(), "{key}");
@@ -851,6 +1192,78 @@ mod tests {
             Policy::default().search("a&b c").unwrap(),
             "https://duckduckgo.com/?q=a%26b+c"
         );
+    }
+    #[test]
+    fn approval_is_a_clear_phrase() {
+        for s in ["İzin ver.", "Onaylıyorum", "Allow once", "approve"] {
+            assert_eq!(approval(s).as_deref(), Some(""), "{s}");
+        }
+        assert_eq!(approval("İzin ver: Sil").as_deref(), Some("sil"));
+        assert_eq!(approval("Sil, onaylıyorum").as_deref(), Some("sil"));
+        for s in ["evet", "tamam", "izin verme", "yes", "ok", "izin"] {
+            assert_eq!(approval(s), None, "{s}");
+        }
+        assert_eq!(interpret("izin verme"), Some(Intent::Cancel));
+        assert!(names("sil", "Dosyayı Sil") && names("şimdi öde", "Şimdi öde"));
+        assert!(!names("sil", "Gönder") && !names("", "Sil") && !names("silme", "Sil"));
+    }
+    #[test]
+    fn undo_reverses_what_it_can() {
+        let act = |i| Reverse::Act(i);
+        let back = |i: &Intent, kind| take_back(i, kind, "Kalın", "msedge.exe");
+        assert_eq!(back(&Intent::Scroll(3), ""), act(Intent::Scroll(-3)));
+        assert_eq!(
+            back(&Intent::Key(Key::CloseTab), ""),
+            act(Intent::Key(Key::ReopenTab))
+        );
+        let press = Intent::Press("x".into());
+        assert_eq!(back(&press, "link"), act(Intent::Key(Key::Back)));
+        assert_eq!(back(&press, "checkbox"), act(Intent::Press("Kalın".into())));
+        assert_eq!(back(&press, "button"), Reverse::Nothing);
+        assert_eq!(
+            take_back(&press, "button", "x", "notepad.exe"),
+            act(Intent::Key(Key::Undo))
+        );
+        assert_eq!(
+            back(&typed("a", None).unwrap(), ""),
+            act(Intent::Key(Key::Undo))
+        );
+        assert_eq!(back(&Intent::Open("x".into()), ""), Reverse::Window);
+        assert_eq!(back(&Intent::Key(Key::Reload), ""), Reverse::Nothing);
+    }
+    #[test]
+    fn saved_commands_are_explicit_and_found_by_name() {
+        let list = routines(&json!([
+            {"name":"Sabah rutini","steps":["Outlook'u aç","Aşağı in"]},
+            {"name":"Morning","steps":["open Outlook"]},
+            {"name":"Dur","steps":["aşağı in"]},
+            {"name":"izin ver","steps":["aşağı in"]},
+            {"name":"Aşağı in","steps":["yukarı çık"]},
+            {"name":"Boş","steps":[]},
+            {"name":"Serbest","steps":["bana güzel bir şey bul"]},
+            {"name":"Durdur bizi","steps":["dur"]},
+            {"name":7}
+        ]));
+        let names: Vec<_> = list.iter().map(|r| r.name.as_str()).collect();
+        assert_eq!(names, ["Sabah rutini", "Morning"]);
+        assert_eq!(list[0].steps[1], Intent::Scroll(3));
+        for s in [
+            "Sabah rutinini aç.",
+            "sabah rutinini çalıştır",
+            "SABAH RUTİNİ",
+            "sabah rutini başlat",
+        ] {
+            assert_eq!(routine(s, &list), Some(Ok(0)), "{s}");
+        }
+        assert_eq!(routine("run morning routine", &list), Some(Ok(1)));
+        for s in ["Not Defteri'ni aç", "sabah hava nasıl", "aşağı in", ""] {
+            assert_eq!(routine(s, &list), None, "{s}");
+        }
+        assert_eq!(
+            problems("Sabah", &["aşağı in".into(), "bir şey yap".into()]),
+            [2]
+        );
+        assert_eq!(problems("a", &[]), [0]);
     }
     #[test]
     fn a_model_cannot_invent_targets_or_text() {

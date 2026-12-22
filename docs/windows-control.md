@@ -47,14 +47,18 @@ Open **Assistant → Live**, choose **Pick a window and start** and hold the poi
 | "next tab", "new tab", "go back", "reload" | Browser shortcuts |
 | "press Search" | Uses the visible button, link, tab or menu item with that name |
 | "type Elif", "type Elif into Search" | Types at the cursor, or into the named field |
-| "press enter", "undo", "redo" | Sends that shortcut |
+| "press enter", "redo", "ctrl z" | Sends that shortcut |
+| "undo" | Reverses the last action: scrolls back, reopens the tab, unticks the box, returns to the previous window or sends Ctrl+Z |
 | "open Notepad" | Starts an app from the Start menu and continues in its window |
 | "switch to Chrome" | Continues in another open window |
 | "research solar panels" | Reads the web and answers with sources |
+| "save to notes" | Writes the last answer to a text file in `Documents\Nosedive` |
+| "run morning routine" | Runs a [saved command](#saved-commands) |
+| "allow" | Answers the question on screen |
 | "cancel" | Drops the waiting action and keeps listening |
 | "stop" | Ends everything, including the microphone |
 
-Turkish works the same way: "aşağı in", "Ara'ya bas", "Arama alanına Elif yaz", "Not Defteri'ni aç", "Chrome'a geç", "araştır: güneş paneli", "vazgeç", "dur".
+Turkish works the same way: "aşağı in", "Ara'ya bas", "Arama alanına Elif yaz", "Not Defteri'ni aç", "Chrome'a geç", "araştır: güneş paneli", "geri al", "notlara kaydet", "sabah rutinini aç", "izin ver", "vazgeç", "dur".
 
 ### What asks and what does not
 
@@ -62,17 +66,30 @@ Turkish works the same way: "aşağı in", "Ara'ya bas", "Arama alanına Elif ya
 |---|---|---|
 | Low | Scrolling, changing tabs | Runs at once |
 | Medium | Press, type, open, Enter, close tab | Runs after a two second countdown |
-| High | Labels such as delete, pay, send, sign in or close. Everything typed or pressed in a terminal. Enter in chat and mail apps | Needs a click on **Allow once** |
+| High | Labels such as send, sign in or close. Text typed into a terminal. Enter in chat and mail apps | Asks |
+| Delete and pay | Labels such as delete, remove, buy, order or pay. Card fields. Enter in a terminal. "Yes", "OK" or Enter when the window title or the text next to the button is about deleting or paying | **Always asks. No setting changes this** |
 
-The level comes from the name of the real control, never from what a model says about it. A web page can still send a form on Enter or behind a harmless label. Change each level under **Approval settings**. High can be set to a countdown, but never to run at once. A countdown pauses while you speak. A new sentence replaces the waiting action. Speech cannot answer **Allow once**.
+The level comes from the name of the real control, never from what a model says about it. A web page can still send a form on Enter or behind a harmless label. A page that hides what a button does can get past these words, so watch the strip. Change the first three levels under **Approval settings**, or give one app its own rule under **Approval per app**. A countdown pauses while you speak. A new sentence replaces the waiting action. 
+
+### Approve by voice
+
+Click **Allow once** or say "allow". For deleting and paying, name the action too: "allow delete". The answer counts only if you started speaking after the question appeared, and only for that one action. A plain "yes" or "OK" is not enough, because it is easy to say by accident. Someone else in the room, or a loud video, could still say it. Turn off **Spoken approval** to accept clicks and typing only.
 
 ### Your mouse and keyboard
 
 By default, moving the mouse or pressing a key drops an action that is counting down. With **Work together** on, your input only delays it: Nosedive waits for a short pause, acts, and returns to your window. Double Escape and "stop" always end everything. Windows may hide key presses from Nosedive while a program running as administrator is in front.
 
+### Hey Nose
+
+Turn on **Wake up on "Hey Nose"** to start without touching anything. Say "Hey Nose, scroll down" and live mode starts in the window in front. After that you can talk freely for 20 seconds after each command, then it waits for the phrase again. "Stop" always works without it. The microphone stays on while Nosedive runs, also after a restart. Sentences go to your local Whisper server only, and anything without the phrase is dropped. It does not work with cloud transcription.
+
+### Saved commands
+
+Under **Saved commands**, choose a name and write one command per line, up to ten. Each step waits for its window and follows its own approval rule, so a step that deletes still asks. The first step that fails or is cancelled ends the rest. Only clear commands are accepted, never free speech.
+
 ### Web research
 
-Research opens a search in your default browser. A selected Ollama model reads the page text and can only open links listed on the page, read on, go back or finish, for at most 14 steps or about six minutes. Links that sign in, buy, download or delete are skipped. While you use that browser window it waits. Pages can be wrong or try to mislead the model, so check the sources. Without a model it only opens the search.
+Research opens a search in your default browser. A selected Ollama model reads the page text and can only open links listed on the page, read on, go back or finish, for at most 14 steps or about six minutes. Links that sign in, buy, download or delete are skipped. While you use that browser window it waits. Pages can be wrong or try to mislead the model, so check the sources. Without a model it only opens the search. Say "save to notes" to keep an answer, or turn on saving for every answer. Existing files are never overwritten.
 
 ### Free speech
 

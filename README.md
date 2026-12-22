@@ -37,7 +37,9 @@ press Start > check Continue | type Elif > press Save > check Continue
 
 <p align="center"><img src="docs/media/live-en.png" alt="Live mode counting down, asking for approval and answering a research question" width="820"></p>
 
-Open **Live**, pick a window and speak or type: "scroll down", "press Search", "type Elif", "research solar panels". Scrolling runs at once. Pressing and typing wait two seconds, so you can say "stop". Delete, pay and send always ask. You can change each level.
+Open **Live**, pick a window and speak or type: "scroll down", "press Search", "type Elif", "research solar panels". Scrolling runs at once. Pressing and typing wait two seconds, so you can say "stop". Sending asks first. You can change this, also per app. **Deleting and paying always ask.**
+
+Approve with a click or by voice. Say "Hey Nose" to start without touching anything, run saved steps with one sentence, say "undo" to take the last one back, and keep research answers as notes.
 
 Move the mouse and Nosedive lets go. Prefer to keep working next to it? Turn on **Work together**. [All commands and settings](docs/windows-control.md#live-mode).
 

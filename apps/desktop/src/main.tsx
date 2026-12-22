@@ -15,6 +15,8 @@ import { Channel, invoke, isTauri } from "@tauri-apps/api/core";
 import { ApiSettings, label, type Api } from "./connections";
 import { Live } from "./live";
 import { Flow } from "./flow";
+import { useWake } from "./wake";
+import { stopWord } from "./listen.ts";
 import { Local } from "./local";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { doubleEscape, samples16, speechAllowed, tick } from "./logic.ts";
@@ -136,7 +138,10 @@ function App() {
   const [settings, configure] = useState(false);
   const [live, setLive] = useState(false);
   const [available, setAvailable] = useState(false);
-  const [voice, enable] = useState(false);
+  // Off at startup, unless the person asked for the wake phrase.
+  const [voice, enable] = useState(() => localStorage.wake === "1");
+  const [wake, setWake] = useState(() => localStorage.wake === "1");
+  const [woken, rouse] = useState<{ id: number; rest: string } | null>(null);
   const [reduced, reduce] = useState(
     localStorage.reduced === "1" ||
       matchMedia("(prefers-reduced-motion: reduce)").matches,
@@ -495,6 +500,38 @@ function App() {
     }
   }
   const micReady = voice && (audio.cfg.stt !== "cloud" || audio.connected);
+  function chooseWake(on: boolean) {
+    setWake(on);
+    if (on) {
+      localStorage.wake = "1";
+      enable(true);
+    } else localStorage.removeItem("wake");
+  }
+  const waitingForName =
+    wake &&
+    voice &&
+    accepted &&
+    available &&
+    audio.cfg.stt === "local" &&
+    !pending &&
+    !audio.call &&
+    !audio.talk &&
+    !diving &&
+    !flowing;
+  useWake(
+    waitingForName,
+    t,
+    audio.role,
+    (rest) => {
+      if (stopWord(rest)) return;
+      openFlow();
+      rouse({ id: Date.now(), rest });
+    },
+    () => {
+      chooseWake(false);
+      audio.fail(t ? "Mikrofon açılamadı." : "Could not open the microphone.");
+    },
+  );
   async function mic() {
     if (wantsAudio.current) {
       wantsAudio.current = false;
@@ -943,6 +980,13 @@ function App() {
           still={reduced}
           halt={halt}
           halted={halted}
+          wake={{
+            on: wake,
+            ready: audio.cfg.stt === "local",
+            set: chooseWake,
+            done: () => rouse(null),
+          }}
+          woken={woken}
           talk={flowTalk}
           onActive={setFlowing}
           onDock={() => {

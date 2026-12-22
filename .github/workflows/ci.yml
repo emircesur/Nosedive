@@ -1,5 +1,9 @@
 name: Desktop
-on: [push, pull_request]
+# Tags belong to the Release workflow.
+on:
+  push:
+    branches: ["**"]
+  pull_request:
 permissions:
   contents: read
 jobs:

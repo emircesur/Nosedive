@@ -94,6 +94,26 @@ const PHANTOMS = [
 /** Whisper writes these subtitles when it hears only noise. */
 export const phantom = (text: string) => PHANTOMS.includes(plain(text));
 
+/** How speech recognition usually spells "Hey Nose", in Turkish and English. */
+const WAKE =
+  /^(?:(?:hey|hei|hay|ey) ?(?:nose|noz|nos|nouz|nous|noze|nows|knows|no s|nosedive|nozdayv)|heynoz|heynose)(?: |$)/;
+/** `rest` keeps the original spelling of whatever follows the phrase. */
+export function wakes(text: string): { hit: boolean; rest: string } {
+  const words = text.trim().split(/\s+/);
+  for (let n = 1; n <= Math.min(3, words.length); n++) {
+    const head = plain(words.slice(0, n).join(" "));
+    if (head && WAKE.test(head) && head.match(WAKE)?.[0].length === head.length)
+      return {
+        hit: true,
+        rest: words
+          .slice(n)
+          .join(" ")
+          .replace(/^[\s,.:;!?-]+/, ""),
+      };
+  }
+  return { hit: false, rest: text };
+}
+
 /** The microphone picked up the end of a spoken reply. */
 export function echoed(heard: string, spoken: string) {
   const a = plain(heard);
@@ -114,13 +134,19 @@ export type Rule = "now" | "countdown" | "ask";
 export type LiveSetup = {
   low: Rule;
   medium: Rule;
-  high: "ask" | "countdown";
+  high: Rule;
   research: "now" | "ask";
   seconds: number;
   engine: "duckduckgo" | "google" | "bing";
   together: boolean;
   history: boolean;
   dock: boolean;
+  /** Spoken words may answer a question. */
+  voice: boolean;
+  /** Save every research answer as a file. */
+  notes: boolean;
+  /** Programs with their own rule. Deleting and paying always ask. */
+  apps: { app: string; rule: Rule }[];
 };
 export const liveDefaults: LiveSetup = {
   low: "now",
@@ -132,6 +158,9 @@ export const liveDefaults: LiveSetup = {
   together: false,
   history: false,
   dock: true,
+  voice: true,
+  notes: false,
+  apps: [],
 };
 /** Damaged or unknown values return to the careful default. */
 export function liveSetup(raw: unknown): LiveSetup {
@@ -146,7 +175,7 @@ export function liveSetup(raw: unknown): LiveSetup {
   return {
     low: one(saved.low, rules, d.low),
     medium: one(saved.medium, rules, d.medium),
-    high: one(saved.high, ["ask", "countdown"] as const, d.high),
+    high: one(saved.high, rules, d.high),
     research: one(saved.research, ["now", "ask"] as const, d.research),
     seconds: one(saved.seconds, [1, 2, 3, 5, 10], d.seconds),
     engine: one(
@@ -157,7 +186,35 @@ export function liveSetup(raw: unknown): LiveSetup {
     together: saved.together === true,
     history: saved.history === true,
     dock: saved.dock !== false,
+    voice: saved.voice !== false,
+    notes: saved.notes === true,
+    apps: (Array.isArray(saved.apps) ? saved.apps : [])
+      .filter(
+        (a): a is LiveSetup["apps"][number] =>
+          !!a && typeof a.app === "string" && !!a.app && rules.includes(a.rule),
+      )
+      .map(({ app, rule }) => ({ app, rule }))
+      .slice(0, 50),
   };
+}
+
+export type Routine = { name: string; steps: string[] };
+export const MAX_ROUTINES = 20;
+export const MAX_STEPS = 10;
+export function routines(raw: unknown): Routine[] {
+  if (!Array.isArray(raw)) return [];
+  return raw
+    .filter(
+      (r): r is Routine =>
+        !!r &&
+        typeof r.name === "string" &&
+        Array.isArray(r.steps) &&
+        r.steps.length > 0 &&
+        r.steps.length <= MAX_STEPS &&
+        r.steps.every((s: unknown) => typeof s === "string"),
+    )
+    .map(({ name, steps }) => ({ name, steps }))
+    .slice(0, MAX_ROUTINES);
 }
 
 export type Deed = {

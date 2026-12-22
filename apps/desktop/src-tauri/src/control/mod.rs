@@ -1,6 +1,8 @@
 //! Single steps and tasks need a fresh local review for every operation. A live session
 //! follows the consent rules the user chose for it. MCP never enters this path.
 #[cfg_attr(not(windows), allow(dead_code))]
+mod notes;
+#[cfg_attr(not(windows), allow(dead_code))]
 mod session;
 #[cfg_attr(not(windows), allow(dead_code))]
 mod spoken;
@@ -23,6 +25,8 @@ pub struct Controller {
     #[cfg(windows)]
     active: Arc<Mutex<Option<Arc<workflow::Request>>>>,
     session: Arc<Mutex<Option<Arc<session::Session>>>>,
+    /// Whether spoken words may answer a question in the current session.
+    by_voice: Arc<std::sync::atomic::AtomicBool>,
     /// The window of the previous session, to continue without picking again.
     #[cfg(windows)]
     place: Arc<Mutex<Option<win::Place>>>,
@@ -143,15 +147,17 @@ pub fn live_start(
     }
 }
 
-/// Starts listening for sentences about one window. With `resume` the previous window is
-/// used again, otherwise the one under the pointer after three seconds.
+/// Starts listening for sentences about one window. `from` is "pick" for the window under
+/// the pointer after three seconds, "resume" for the previous one or "front" for the one
+/// in use when the wake phrase was heard.
 #[tauri::command]
 pub fn session_start(
     window: tauri::WebviewWindow,
     control: tauri::State<'_, Controller>,
     policy: Value,
     model: String,
-    resume: bool,
+    routines: Value,
+    from: String,
     progress: Channel<Value>,
 ) -> Result<(), &'static str> {
     if window.label() != "main" {
@@ -160,17 +166,38 @@ pub fn session_start(
     let policy = spoken::Policy::read(&policy)?;
     #[cfg(windows)]
     {
-        if !window.is_focused().unwrap_or(false) {
+        use tauri::Manager;
+        // The wake phrase is spoken while another window has the focus.
+        if from != "front" && !window.is_focused().unwrap_or(false) {
             return Err("focus");
         }
         let controller = control.inner().clone();
         if controller.active.lock().map_err(|_| "busy")?.is_some() {
             return Err("busy");
         }
-        let resume = if resume {
-            controller.place.lock().map_err(|_| "busy")?.clone()
-        } else {
-            None
+        let start = match from.as_str() {
+            "pick" => win::Start::Pick,
+            "resume" => win::Start::Resume(controller.place.lock().map_err(|_| "busy")?.clone()),
+            "front" => win::Start::Front,
+            _ => return Err("invalid"),
+        };
+        if from == "front" && window.is_minimized().unwrap_or(false) {
+            // The strip has to be visible before anything happens.
+            window.unminimize().map_err(|_| "focus")?;
+        }
+        controller
+            .by_voice
+            .store(policy.voice, std::sync::atomic::Ordering::Relaxed);
+        let setup = win::Setup {
+            policy,
+            model: (!model.is_empty()).then_some(model),
+            routines: spoken::routines(&routines),
+            folder: window
+                .path()
+                .document_dir()
+                .ok()
+                .map(|d| d.join("Nosedive")),
+            start,
         };
         let session = Arc::new(session::Session::default());
         {
@@ -185,8 +212,7 @@ pub fn session_start(
         let started = std::thread::Builder::new()
             .name("live-session".into())
             .spawn(move || {
-                let model = (!model.is_empty()).then_some(model);
-                let reason = win::converse(&session, &policy, model, resume, &place, &progress)
+                let reason = win::converse(&session, setup, &place, &progress)
                     .err()
                     .unwrap_or("stopped");
                 session.stop();
@@ -205,7 +231,7 @@ pub fn session_start(
     }
     #[cfg(not(windows))]
     {
-        let _ = (control, policy, model, resume, progress);
+        let _ = (control, policy, model, routines, from, progress);
         Err("unsupported")
     }
 }
@@ -214,11 +240,18 @@ pub fn session_start(
 pub fn session_say(
     control: tauri::State<'_, Controller>,
     text: String,
+    spoken: bool,
 ) -> Result<(), &'static str> {
     if text.trim().is_empty() || text.len() > 2048 {
         return Err("invalid");
     }
-    control.session()?.say(&text)
+    let by_voice = control.by_voice.load(std::sync::atomic::Ordering::Relaxed);
+    control.session()?.say(&text, spoken, by_voice)
+}
+/// Which parts of a saved command would not work. 0 is the name, then come the steps.
+#[tauri::command]
+pub fn routine_check(name: String, steps: Vec<String>) -> Vec<usize> {
+    spoken::problems(&name, &steps)
 }
 #[tauri::command]
 pub fn session_hold(
@@ -231,7 +264,8 @@ pub fn session_hold(
 pub fn session_cancel(control: tauri::State<'_, Controller>) -> Result<(), &'static str> {
     control.session()?.cancel()
 }
-/// Speech and models cannot reach this. It needs a click in the focused window.
+/// A click in the focused window. A spoken yes goes through `session_say` instead, and a
+/// model reaches neither.
 #[tauri::command]
 pub fn session_approve(
     window: tauri::WebviewWindow,
