@@ -14,6 +14,7 @@ import { useEffect, useRef, useState } from "react";
 import { Channel, invoke, isTauri } from "@tauri-apps/api/core";
 import { ApiSettings, label, type Api } from "./connections";
 import { Live } from "./live";
+import { Flow } from "./flow";
 import { Local } from "./local";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { doubleEscape, samples16, speechAllowed, tick } from "./logic.ts";
@@ -215,6 +216,15 @@ function App() {
   const [notchOpen, unfold] = useState(true);
   const [diving, dive] = useState(false);
   const [askVoice, needVoice] = useState(false);
+  const [flow, setFlow] = useState(false);
+  const [flowing, setFlowing] = useState(false);
+  const [halted, haltedAt] = useState(0);
+  const flowTalk = useRef<((down: boolean) => void) | null>(null);
+  const [talkKey, setTalkKey] = useState(
+    () => localStorage.talkKey || "ctrl+space",
+  );
+  const [talkState, setTalkState] = useState("off");
+  const fromKey = useRef(false);
   const [heard, hear] = useState<{ text: string } | null>(null);
   const frame = useRef<HTMLElement>(null);
   const shape = notch ? "notch" : studio ? "studio" : "small";
@@ -288,6 +298,48 @@ function App() {
     setResponse("");
     needVoice(false);
   }
+  /** Emergency stop: speech, microphone, reply, task and live mode, from any window. */
+  function halt() {
+    void invoke("stop_everything").catch(() => {});
+    reset();
+    haltedAt(Date.now());
+  }
+  const atOnce = useRef({ halt, talk: (_down: boolean) => {} });
+  atOnce.current = {
+    halt,
+    talk: (down) => {
+      if (flowing) flowTalk.current?.(down);
+      else if (down && !wantsAudio.current) {
+        fromKey.current = true;
+        void mic();
+      } else if (!down && wantsAudio.current && fromKey.current) void mic();
+      if (!down) fromKey.current = false;
+    },
+  };
+  useEffect(() => {
+    if (!native) return;
+    const events = new Channel<string>();
+    events.onmessage = (event) => {
+      if (event === "stop") atOnce.current.halt();
+      else atOnce.current.talk(event === "talk");
+    };
+    void invoke("keys_listen", { events }).catch(() => {});
+  }, [native]);
+  const armed = pending || audio.talk || !!audio.call || diving || flowing;
+  useEffect(() => {
+    if (native) void invoke("keys_arm", { active: armed }).catch(() => {});
+  }, [armed, native]);
+  useEffect(() => {
+    if (!native) return;
+    // The shortcut is only taken from other apps while the microphone is allowed.
+    let current = true;
+    void invoke<boolean>("talk_key", { choice: voice ? talkKey : "off" })
+      .then((on) => current && setTalkState(on ? "on" : "off"))
+      .catch((reason) => current && setTalkState(String(reason)));
+    return () => {
+      current = false;
+    };
+  }, [voice, talkKey, native]);
   function select(next: Mode) {
     reset();
     if ((next === "chat") !== (mode === "chat")) setText("");
@@ -456,6 +508,7 @@ function App() {
       pending ||
       !accepted ||
       settings ||
+      flow ||
       (live && (!notch || diving)) ||
       (tab !== 0 && !studio) ||
       audio.call ||
@@ -576,13 +629,10 @@ function App() {
       if (e.repeat) return;
       if (e.key === "Escape") {
         if (doubleEscape(previous.current, performance.now())) {
-          reset();
+          halt();
           previous.current = -1;
-          if (notch) {
-            // Stop the work but keep the strip where it is.
-            if (diving) void invoke("live_cancel").catch(() => {});
-            return;
-          }
+          // Stop the work but keep the strip or live mode where it is.
+          if (notch || flow) return;
           configure(false);
           setLive(false);
           setTab(0);
@@ -590,14 +640,18 @@ function App() {
       }
       if (e.code === "Space" && e.ctrlKey) {
         e.preventDefault();
-        if (!wantsAudio.current) void mic();
+        if (flowing) flowTalk.current?.(true);
+        else if (!wantsAudio.current) void mic();
       }
     };
     const keyup = (e: KeyboardEvent) => {
-      if (e.code === "Space" && wantsAudio.current) void mic();
+      if (e.code !== "Space") return;
+      if (flowing) flowTalk.current?.(false);
+      else if (wantsAudio.current && !fromKey.current) void mic();
     };
     const blur = () => {
-      if (wantsAudio.current) reset();
+      // The talk key keeps working while another window has the focus.
+      if (wantsAudio.current && !fromKey.current) reset();
     };
     window.addEventListener("keydown", keydown);
     window.addEventListener("keyup", keyup);
@@ -652,6 +706,7 @@ function App() {
     setTab(i);
     configure(i === 3);
     setLive(false);
+    setFlow(false);
     setTask("");
     showPanel(p);
     setCopy("");
@@ -670,10 +725,19 @@ function App() {
     setTask(goal);
     setLive(true);
   }
+  function openFlow() {
+    go(0);
+    setFlow(true);
+  }
   const hasModel = !!(model || active || localModel);
+  const deciding = (localStorage["route-" + audio.role] || "rules").replace(
+    /^auto:/,
+    "",
+  );
+  const liveModel = localModel || (deciding === "rules" ? "" : deciding);
   function enterNotch() {
     if (wantsAudio.current || phase === "error") reset();
-    if (!live) {
+    if (!live && !flow) {
       if (studio) {
         setText(noseDraft);
         compose("");
@@ -726,6 +790,14 @@ function App() {
     ...(available
       ? [
           {
+            label: t ? "Canlı" : "Live",
+            on: false,
+            pick: () => {
+              reset();
+              setFlow(true);
+            },
+          },
+          {
             label: t ? "Görev" : "Task",
             on: false,
             pick: () => {
@@ -739,7 +811,7 @@ function App() {
         ]
       : []),
   ];
-  const back = live || settings || tab !== 0;
+  const back = live || flow || settings || tab !== 0;
   const listening = phase === "listening",
     isBusy = pending && !listening;
   const showText = !!response || !!(mode === "chat" && loadFailed);
@@ -756,7 +828,7 @@ function App() {
         <header data-tauri-drag-region>
           <Brand />
           <span className="fill" data-tauri-drag-region />
-          {accepted && due.length > 0 && !pending && !live && (
+          {accepted && due.length > 0 && !pending && !live && !flow && (
             <button
               className="dueNow"
               onClick={() => {
@@ -794,7 +866,12 @@ function App() {
             )}
           {control("min", s.min, () => {
             // Never leave a microphone or desktop task running out of sight.
-            if (live || audio.call || ["opening", "listening"].includes(phase))
+            if (
+              live ||
+              flowing ||
+              audio.call ||
+              ["opening", "listening"].includes(phase)
+            )
               go(0);
             if (native) void getCurrentWindow().minimize();
           })}
@@ -838,6 +915,42 @@ function App() {
             <Icon name="arrow" />
           </button>
         </section>
+      ) : flow ? (
+        <Flow
+          tr={t}
+          audio={audio}
+          model={liveModel}
+          voice={micReady}
+          allow={() => {
+            if (audio.cfg.stt === "cloud" && !audio.connected) go(3, 3);
+            else enable(true);
+          }}
+          bar={notch ? bar : undefined}
+          tabs={[
+            {
+              label: hasModel
+                ? t
+                  ? "Sohbet"
+                  : "Chat"
+                : t
+                  ? "Deneme"
+                  : "Dry-run",
+              on: false,
+              pick: () => setFlow(false),
+            },
+            { label: t ? "Canlı" : "Live", on: true, pick: () => {} },
+          ]}
+          still={reduced}
+          halt={halt}
+          halted={halted}
+          talk={flowTalk}
+          onActive={setFlowing}
+          onDock={() => {
+            if (!native) return;
+            unfold(true);
+            setNotch(true);
+          }}
+        />
       ) : live ? (
         <Live
           tr={t}
@@ -1006,7 +1119,19 @@ function App() {
             <Local tr={lang === "tr"} onUse={(name) => activate(false, name)} />
           ) : (
             <>
-              <VoiceSettings audio={audio} voice={voice} enable={enable} />
+              <VoiceSettings
+                audio={audio}
+                voice={voice}
+                enable={enable}
+                talk={{
+                  key: talkKey,
+                  state: talkState,
+                  choose: (key) => {
+                    localStorage.talkKey = key;
+                    setTalkKey(key);
+                  },
+                }}
+              />
               <label>
                 <input
                   type="checkbox"
@@ -1041,6 +1166,7 @@ function App() {
             );
             audio.choose("nose");
           }}
+          halt={halt}
           audio={audio}
           reduced={reduced}
           voice={voice}
@@ -1077,6 +1203,15 @@ function App() {
                 {m === "chat" ? s.ai : s[m]}
               </button>
             ))}
+            {available && (
+              <button
+                className="flowButton"
+                disabled={pending}
+                onClick={openFlow}
+              >
+                {t ? "Canlı" : "Live"}
+              </button>
+            )}
             {available && (
               <button
                 className="liveButton"

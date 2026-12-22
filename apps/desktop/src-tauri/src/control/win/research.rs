@@ -1,7 +1,7 @@
 //! Reads the web in the person's own browser. A local model may only follow links that
 //! are listed on the page, read on, go back or finish. It never types, signs in or buys.
 use super::{
-    flow::{Item, Worker, clean, controls, press, title},
+    flow::{Item, Worker, clean, inside, press, title},
     *,
 };
 use crate::control::spoken::{self, Intent, Reading, Risk};
@@ -23,7 +23,7 @@ impl Worker<'_> {
         let place = self.here()?;
         // SAFETY: references stay in this apartment. Only the page itself is read here,
         // never a form field.
-        let (text, url) = unsafe {
+        let (document, text, url) = unsafe {
             let root = uia(self
                 .client
                 .ElementFromHandle(windows::Win32::Foundation::HWND(place.window())))?;
@@ -43,9 +43,14 @@ impl Worker<'_> {
                 .and_then(|r| r.GetText(60_000))
                 .map(|t| t.to_string())
                 .unwrap_or_default();
-            (text, url)
+            (page, text, url)
         };
-        let mut links = controls(&self.client, place, Some(UIA_HyperlinkControlTypeId), 300)?;
+        let mut links = inside(
+            &self.client,
+            &document,
+            Some(UIA_HyperlinkControlTypeId),
+            300,
+        )?;
         let mut names = std::collections::HashSet::new();
         links.retain(|l| spoken::followable(&l.label) && names.insert(l.label.clone()));
         links.truncate(30);
@@ -216,9 +221,14 @@ pub(super) fn test_follow(worker: &Worker<'_>, turn: u64) {
     let page = worker.loaded(turn, "").unwrap();
     eprintln!("{} | {} | {}", page.title, page.url, page.text);
     assert!(page.text.contains("Paneller 22 derece"), "{}", page.text);
+    assert!(page.url.starts_with("http://127.0.0.1:"), "{}", page.url);
     let names: Vec<_> = page.links.iter().map(|l| l.label.as_str()).collect();
     assert_eq!(names, ["Kurulum rehberi"]);
     press(&page.links[0]).unwrap();
     let next = worker.loaded(turn, &page.text).unwrap();
     assert!(next.text.contains("İkinci sayfa"), "{}", next.text);
+    assert!(next.url.ends_with("/next"), "{}", next.url);
+    worker.go_back(turn).unwrap();
+    let again = worker.loaded(turn, &next.text).unwrap();
+    assert!(again.text.contains("Paneller 22 derece"), "{}", again.text);
 }

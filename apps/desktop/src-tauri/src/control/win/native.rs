@@ -520,17 +520,28 @@ fn installed_programs_and_a_browser_page() {
     eprintln!("{} programs", names.len());
     let folder = std::env::temp_dir().join(format!("nosedive-page-{}", uuid::Uuid::new_v4()));
     std::fs::create_dir_all(&folder).unwrap();
-    let page = folder.join("page.html");
-    std::fs::write(
-        &page,
-        "<!doctype html><meta charset=utf-8><title>Nosedive page</title><p>Paneller 22 derece eğim ister.</p><a href=next.html>Kurulum rehberi</a> <a href=x.html>Sign in</a>",
-    )
-    .unwrap();
-    std::fs::write(
-        folder.join("next.html"),
-        "<!doctype html><meta charset=utf-8><title>Nosedive next</title><p>İkinci sayfa açıldı.</p>",
-    )
-    .unwrap();
+    // Two small pages on the loopback address. No request leaves the machine.
+    let server = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = format!("http://{}/", server.local_addr().unwrap());
+    thread::spawn(move || {
+        use std::io::{Read, Write};
+        for stream in server.incoming() {
+            let Ok(mut stream) = stream else { return };
+            let mut request = [0; 2048];
+            let size = stream.read(&mut request).unwrap_or(0);
+            let body = if request[..size].starts_with(b"GET /next") {
+                "<title>Nosedive next</title><p>İkinci sayfa açıldı.</p>"
+            } else {
+                "<title>Nosedive page</title><p>Paneller 22 derece eğim ister.</p><a href=/next>Kurulum rehberi</a> <a href=/x>Sign in</a>"
+            };
+            let page = format!("<!doctype html><meta charset=utf-8>{body}");
+            let _ = write!(
+                stream,
+                "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{page}",
+                page.len()
+            );
+        }
+    });
     let edge = ["ProgramFiles(x86)", "ProgramFiles"]
         .iter()
         .filter_map(|v| std::env::var(v).ok())
@@ -543,7 +554,7 @@ fn installed_programs_and_a_browser_page() {
             folder.join("profile").display()
         ))
         .args(["--no-first-run", "--new-window"])
-        .arg(url::Url::from_file_path(&page).unwrap().as_str())
+        .arg(&address)
         .spawn()
         .unwrap();
     let outcome = std::panic::catch_unwind(|| {

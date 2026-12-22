@@ -1,0 +1,187 @@
+.flow {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  min-height: 0;
+}
+.flow p {
+  overflow-wrap: anywhere;
+}
+.flowView {
+  overflow: auto;
+}
+.samples {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.samples span,
+.chip {
+  padding: 3px 10px;
+  border-radius: 12px;
+  background: var(--tint, #dff5ea);
+  color: var(--ink);
+  font-size: 12.5px;
+}
+.flow details {
+  border-top: 1px solid var(--hair, #0f3b2c1f);
+  padding-top: 8px;
+}
+.flow summary {
+  cursor: pointer;
+  font-weight: 600;
+  font-size: 13px;
+}
+.flow details .setting {
+  margin-top: 7px;
+  justify-content: space-between;
+}
+.flowPlace {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.flowPlace .chip {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.stopLive {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+}
+.elapsed {
+  font-variant-numeric: tabular-nums;
+  font-size: 12.5px;
+}
+.flowHeard {
+  font-size: 15px;
+  font-weight: 550;
+}
+.flowPending {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  padding: 11px 13px;
+  border-radius: 15px;
+  background: var(--surface, #eef6f2);
+  overflow-wrap: anywhere;
+}
+.flowPending[data-risk="high"] {
+  box-shadow: inset 0 0 0 1.5px #f0a35e;
+}
+.flowPending .row {
+  display: flex;
+  gap: 8px;
+}
+.flowPending .row button {
+  flex: 1;
+  height: 34px;
+}
+.countdown {
+  height: 4px;
+  border-radius: 2px;
+  background: var(--accent, #0aa273);
+  transform-origin: left;
+  animation: drain linear forwards;
+}
+/* The remaining time is information, so it stays visible with reduced motion. */
+main[data-reduce="true"] .countdown {
+  animation-duration: inherit;
+}
+.countdown[data-hold="true"] {
+  animation-play-state: paused;
+  background: #f0a35e;
+}
+@keyframes drain {
+  to {
+    transform: scaleX(0);
+  }
+}
+.flowNote {
+  color: #b2511b;
+  font-size: 13px;
+}
+.notch .flowNote {
+  color: #ffd9a8;
+}
+.flowReading {
+  font-size: 12.5px;
+  opacity: 0.8;
+}
+.flowLines {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  max-height: 165px;
+  overflow: auto;
+  scrollbar-width: thin;
+  font-size: 13.5px;
+  user-select: text;
+}
+.flowLines > div:nth-child(n + 2) {
+  opacity: 0.65;
+}
+.flowLines [data-kind="failed"] {
+  color: #b2511b;
+}
+.notch .flowLines [data-kind="failed"] {
+  color: #ffc39a;
+}
+.sources,
+.deeds {
+  list-style: none;
+  margin: 6px 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 12.5px;
+}
+.sources small {
+  display: block;
+  opacity: 0.7;
+  overflow-wrap: anywhere;
+}
+.deeds {
+  max-height: 170px;
+  overflow: auto;
+}
+.deeds li {
+  display: grid;
+  gap: 1px;
+}
+.deeds time {
+  font-size: 11.5px;
+  opacity: 0.7;
+}
+.flow .notchInput input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  outline: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-size: 14px;
+}
+.flow .notchInput .submit {
+  width: 31px;
+  height: 31px;
+  min-height: 31px;
+}
+.flowView .notchInput {
+  border-color: #0f3b2c2b;
+}
+.flowView .notchFoot {
+  color: var(--muted);
+}
+.notch .flow {
+  max-height: 372px;
+  overflow: auto;
+  scrollbar-width: thin;
+}

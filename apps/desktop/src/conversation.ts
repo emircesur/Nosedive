@@ -3,16 +3,17 @@ import { Channel, invoke } from "@tauri-apps/api/core";
 import type { Role, Level } from "./wave";
 import { context } from "./profile";
 import { spoken } from "./logic.ts";
-type Stream = {
+import { Listener, phantom, stopWord } from "./listen.ts";
+export type Stream = {
   signal: AbortSignal;
   level: Level;
   role: Role;
   lang: string;
   state: (v: string) => void;
 };
-async function capture(
+export async function capture(
   { signal, level }: Stream,
-  onData: (pcm: Int16Array) => void,
+  onData: (pcm: Int16Array, loudness: number) => void,
 ) {
   const ctx = new AudioContext({ sampleRate: 16000 });
   let tracks: MediaStream | undefined;
@@ -39,11 +40,12 @@ async function capture(
     node.port.onmessage = (e) => {
       if (signal.aborted || ctx.state === "closed") return;
       const data = e.data as Int16Array;
-      level.current = Math.min(
+      const loudness = Math.min(
         1,
         Math.sqrt(data.reduce((n, x) => n + x * x, 0) / data.length) / 5000,
       );
-      onData(data);
+      level.current = loudness;
+      onData(data, loudness);
     };
     await ctx.resume();
     return end;
@@ -52,34 +54,45 @@ async function capture(
     throw e;
   }
 }
+/** On-device call without a time limit. Speaking over a reply ends that reply. */
 export async function localLoop(
   s: Stream,
   model: string,
-  read: (v: string) => Promise<void>,
+  read: (text: string, signal: AbortSignal) => Promise<void>,
+  interrupt: boolean,
+  halt: () => void,
 ) {
-  const { signal, state, level, lang, role } = s;
-  let frames: Int16Array[] = [],
-    quiet = 0,
-    loud = 0,
-    busy = false,
-    history: string[] = [];
+  const { signal, state, lang, role } = s;
+  const ear = new Listener();
+  let history: string[] = [],
+    unanswered = "",
+    turn = 0,
+    phase: "open" | "thinking" | "talking" = "open",
+    reply = new AbortController();
   await new Promise<void>((resolve, reject) => {
     let close = () => {},
       finished = false;
-    const timer = setTimeout(() => finish(), 600000);
+    function enter(next: typeof phase) {
+      phase = next;
+      state(next);
+    }
+    function silence() {
+      turn++;
+      reply.abort();
+      if (phase === "thinking") void invoke("stop_replies").catch(() => {});
+    }
     function finish(failed = false) {
       if (finished) return;
       finished = true;
+      silence();
       close();
-      clearTimeout(timer);
-      if (busy) void invoke("stop_replies").catch(() => {});
       if (failed) reject(Error("voice"));
       else resolve();
     }
     signal.addEventListener("abort", () => finish(), { once: true });
-    async function answer(samples: number[]) {
-      state("thinking");
-      const question = await invoke<string>("transcribe", {
+    async function answer(samples: number[], mine: number) {
+      enter("thinking");
+      const text = await invoke<string>("transcribe", {
         samples,
         language: lang,
       }).catch((reason) => {
@@ -87,60 +100,67 @@ export async function localLoop(
         throw reason;
       });
       if (finished) return;
-      if (!spoken(question)) {
-        // A cough or background noise should not end the call.
-        busy = false;
-        state("open");
+      if (stopWord(text)) {
+        halt();
         return;
       }
-      const text = await context(role, true, question, history);
-      if (finished) return;
-      const reply = await invoke<{ answer: string }>("ollama_ask", {
+      // A cough or background noise should not end the call.
+      const words = spoken(text) && !phantom(text) ? text : "";
+      // A pause in the middle of a sentence must not lose its first half.
+      unanswered = (unanswered + " " + words).trim().slice(-2000);
+      if (mine !== turn) return;
+      if (!unanswered) {
+        enter("open");
+        return;
+      }
+      const question = unanswered;
+      const prompt = await context(role, true, question, history);
+      if (finished || mine !== turn) return;
+      const result = await invoke<{ answer: string }>("ollama_ask", {
         model,
-        text,
+        text: prompt,
         plan: false,
         progress: new Channel<string>(),
+      }).catch((reason) => {
+        if (mine !== turn) return null;
+        throw reason;
       });
-      if (finished) return;
-      history = [...history.slice(-2), question, reply.answer];
-      state("talking");
-      await read(Array.from(reply.answer).slice(0, 950).join(""));
-      if (!finished) {
-        busy = false;
-        state("open");
-      }
+      if (!result || finished || mine !== turn) return;
+      unanswered = "";
+      history = [...history.slice(-2), question, result.answer];
+      reply = new AbortController();
+      enter("talking");
+      await read(
+        Array.from(result.answer).slice(0, 950).join(""),
+        reply.signal,
+      );
+      if (!finished && mine === turn) enter("open");
     }
-    void capture(s, (pcm) => {
-      if (busy || finished) return;
-      frames.push(pcm);
-      if (level.current > 0.095) {
-        loud++;
-        quiet = 0;
-      } else quiet++;
-      if (loud < 4 && quiet > 5) {
-        frames = frames.slice(-5);
-        loud = 0;
+    void capture(s, (pcm, loudness) => {
+      if (finished) return;
+      if (phase !== "open" && !interrupt) {
+        ear.reset();
+        return;
       }
-      if ((loud >= 4 && quiet >= 16) || frames.length >= 800) {
-        busy = true;
-        const samples = frames.flatMap((f) => Array.from(f));
-        frames = [];
-        loud = 0;
-        quiet = 0;
-        void answer(samples).catch(() => finish(true));
+      const event = ear.push(pcm, loudness, phase === "talking");
+      if (event?.kind === "start" && phase !== "open") {
+        silence();
+        enter("open");
       }
+      if (event?.kind === "sentence")
+        void answer(event.samples, ++turn).catch(() => finish(true));
     })
       .then((end) => {
         if (finished) end();
         else {
           close = end;
-          state("open");
+          enter("open");
         }
       })
       .catch(() => finish(true));
   });
 }
-export function gemini(s: Stream, key: string) {
+export function gemini(s: Stream, key: string, limit: number) {
   const { signal, role, lang, state } = s;
   return new Promise<void>((resolve, reject) => {
     const ws = new WebSocket(
@@ -154,12 +174,12 @@ export function gemini(s: Stream, key: string) {
       time = 0,
       done = false;
     const timeout = setTimeout(() => finish(true), 20000),
-      limit = setTimeout(() => finish(), 600000);
+      cap = setTimeout(() => finish(), limit);
     function finish(failed = false) {
       if (done) return;
       done = true;
       clearTimeout(timeout);
-      clearTimeout(limit);
+      clearTimeout(cap);
       close();
       ws.close();
       void ctx.close();

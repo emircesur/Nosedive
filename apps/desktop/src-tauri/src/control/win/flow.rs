@@ -111,17 +111,22 @@ fn kind(role: UIA_CONTROLTYPE_ID) -> Option<&'static str> {
 }
 
 /// Visible, enabled controls in reading order, fetched in one call.
-pub(super) fn controls(
+pub(super) fn controls(client: &IUIAutomation2, place: &Place, limit: usize) -> Result<Vec<Item>> {
+    place.alive()?;
+    // SAFETY: the window was just checked. The reference stays in this apartment.
+    let root = uia(unsafe { client.ElementFromHandle(UiaWindow(place.window())) })?;
+    inside(client, &root, None, limit)
+}
+/// Research passes the page itself, so the browser's own buttons are never followed.
+pub(super) fn inside(
     client: &IUIAutomation2,
-    place: &Place,
+    root: &IUIAutomationElement,
     only: Option<UIA_CONTROLTYPE_ID>,
     limit: usize,
 ) -> Result<Vec<Item>> {
-    place.alive()?;
     // SAFETY: every reference stays in this apartment. Password fields are filtered by the
     // provider and checked again before a name is used. Values are not requested.
     unsafe {
-        let root = uia(client.ElementFromHandle(UiaWindow(place.window())))?;
         let roles = KINDS
             .iter()
             .filter(|(role, _)| only.is_none_or(|o| o == *role))
@@ -376,13 +381,13 @@ fn inject(batch: &[INPUT]) -> Result<()> {
 fn scroll(place: &Place, lines: i16) -> Result<()> {
     place.alive()?;
     let start = cursor()?;
-    let inside = |p: POINT| {
+    let over = |p: POINT| {
         root(p).is_ok_and(|hwnd| {
             // SAFETY: handles are only compared.
             hwnd == place.window() || unsafe { GetAncestor(hwnd, GA_ROOTOWNER) } == place.window()
         })
     };
-    if inside(start) {
+    if over(start) {
         return inject(&mouse_batch(start, &Operation::Wheel(lines))?);
     }
     let mut area = windows_sys::Win32::Foundation::RECT::default();
@@ -398,7 +403,7 @@ fn scroll(place: &Place, lines: i16) -> Result<()> {
             y: area.top + (area.bottom - area.top) * part / 5,
         })
         .into_iter()
-        .find(|&p| inside(p))
+        .find(|&p| over(p))
         .ok_or("covered")?;
     inject(&mouse_batch(middle, &Operation::Wheel(lines))?)?;
     // The wheel message goes to the window under the pointer when it is handled.
@@ -653,7 +658,7 @@ impl Worker<'_> {
         let item = if let Some(item) = chosen {
             item
         } else {
-            let mut fields: Vec<_> = controls(&self.client, place, None, 400)?
+            let mut fields: Vec<_> = controls(&self.client, place, 400)?
                 .into_iter()
                 .filter(|i| i.kind == "edit")
                 .collect();
@@ -713,7 +718,7 @@ impl Worker<'_> {
         let item = match chosen {
             Some(item) => item,
             None => {
-                let mut items: Vec<_> = controls(&self.client, place, None, 600)?
+                let mut items: Vec<_> = controls(&self.client, place, 600)?
                     .into_iter()
                     .filter(|i| i.kind != "edit")
                     .collect();
@@ -857,7 +862,7 @@ impl Worker<'_> {
         let (app, mut items) = match self.here() {
             Ok(place) => (
                 place.app.clone(),
-                controls(&self.client, place, None, 60).unwrap_or_default(),
+                controls(&self.client, place, 60).unwrap_or_default(),
             ),
             Err(_) => (String::new(), Vec::new()),
         };

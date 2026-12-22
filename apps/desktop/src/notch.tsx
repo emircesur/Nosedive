@@ -28,6 +28,8 @@ export type Bar = {
   exit: () => void;
   settings: () => void;
   notice: string;
+  /** Replaces the usual button text. */
+  talkLabel?: string;
 };
 export type Tab = { label: string; on: boolean; pick: () => void };
 
@@ -39,17 +41,19 @@ function Talk({ bar, disabled }: { bar: Bar; disabled: boolean }) {
     since.current = 0;
     if (started && performance.now() - started > 400 && bar.hearing) bar.mic();
   };
-  const label = bar.waiting
-    ? bar.tr
-      ? "Durdur"
-      : "Stop"
-    : bar.hearing
+  const label = bar.talkLabel
+    ? bar.talkLabel
+    : bar.waiting
       ? bar.tr
-        ? "Bırakınca yazıya çevrilir"
-        : "Release to transcribe"
-      : bar.tr
-        ? "Bas konuş (Ctrl + Boşluk)"
-        : "Hold to talk (Ctrl + Space)";
+        ? "Durdur"
+        : "Stop"
+      : bar.hearing
+        ? bar.tr
+          ? "Bırakınca yazıya çevrilir"
+          : "Release to transcribe"
+        : bar.tr
+          ? "Bas konuş (Ctrl + Boşluk)"
+          : "Hold to talk (Ctrl + Space)";
   return (
     <button
       className="talk"

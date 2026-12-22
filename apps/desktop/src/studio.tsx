@@ -109,6 +109,7 @@ function Sheet({
 }
 
 type Props = {
+  halt: () => void;
   autoAgenda: boolean;
   removed: (role: Role) => void;
   audio: Sound;
@@ -155,6 +156,7 @@ export function Studio({
   mic,
   go,
   task,
+  halt,
 }: Props) {
   const { tr: t, role } = audio;
   const [scene, showScene] = useState(localStorage.hideScene !== "1");
@@ -613,6 +615,7 @@ export function Studio({
                 ollama={() => go(3, 4)}
                 settings={voiceSetup}
                 voice={voice}
+                halt={halt}
               />
               {audio.error && <p role="alert">{audio.error}</p>}
             </>
