@@ -61,4 +61,4 @@ To run the Windows WebView2 integration test after building the frontend, use `c
 3. Merge to `main`.
 4. Create the tag `v` plus the version, for example `v0.3.0`, on `main`. Either push it with `git tag v0.3.0 && git push origin v0.3.0`, or open **Releases → Draft a new release**, type the tag and press **Publish release**.
 
-The [Release workflow](../.github/workflows/release.yml) then tests, builds with Cargo, packages Windows x64 and publishes the release with the ZIP and its checksum. A tag that does not match the manifests stops it. To build a package without a release, run the workflow by hand from the **Actions** tab.
+The [Release workflow](../.github/workflows/release.yml) then tests, builds with Cargo, packages Windows x64 and publishes the release with the ZIP and its checksum. A tag that does not match the manifests stops it. Installed Windows copies offer the release as soon as its ZIP is attached, so keep the file names in `scripts/package-windows.py` and `src-tauri/src/update.rs` the same. Files must sit directly in the package folder. To build a package without a release, run the workflow by hand from the **Actions** tab.

@@ -25,6 +25,7 @@ Talk to your computer and watch it happen. Windows x64, unsigned preview.
 - **Interrupt it.** Start talking and a local voice reply stops.
 - Local voice calls have no time limit. Paid cloud calls show a timer and end at a limit you choose.
 - Optional activity history, stored only on your computer.
+- **Updates itself.** When a new version is on GitHub, **Update** appears in the title bar. One click downloads it, checks it, replaces the files and opens the app again.
 
 ### Before you start
 

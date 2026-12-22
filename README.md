@@ -79,6 +79,8 @@ The build is unsigned, so Windows SmartScreen may warn. Compare the ZIP with its
 Get-FileHash .\Nosedive-Windows-x64.zip -Algorithm SHA256
 ```
 
+New versions show up as **Update** in the title bar. One click installs them and opens the app again. Turn the check off in **Settings → Version**.
+
 For chat and live mode without the cloud, start [Ollama](https://ollama.com) and pick a model in **Settings → Ollama**. See [connections](docs/connections.md) for the other options and what they cost.
 
 ## You stay in control

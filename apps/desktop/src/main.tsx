@@ -16,6 +16,7 @@ import { ApiSettings, label, type Api } from "./connections";
 import { Live } from "./live";
 import { Flow } from "./flow";
 import { reply, type Mind } from "./mind.ts";
+import { Updates, useUpdates } from "./update";
 import { useWake } from "./wake";
 import { stopWord } from "./listen.ts";
 import { Local } from "./local";
@@ -217,6 +218,7 @@ function App() {
     "login",
   ].includes(phase);
   const native = isTauri();
+  const updates = useUpdates(native && accepted);
   useEffect(() => {
     if (native)
       void invoke<boolean>("supports_live")
@@ -828,6 +830,8 @@ function App() {
         ? response
         : "",
   };
+  const occupied =
+    pending || live || flowing || diving || phase === "login" || !!audio.call;
   const notchTabs: Tab[] = [
     {
       label: hasModel ? (t ? "Sohbet" : "Chat") : t ? "Deneme" : "Dry-run",
@@ -897,6 +901,11 @@ function App() {
           >
             {s.lang}
           </button>
+          {accepted && updates.found && !occupied && !settings && (
+            <button className="dueNow" onClick={() => go(3, 5)}>
+              {t ? "Yeni sürüm" : "Update"}
+            </button>
+          )}
           {accepted &&
             control(
               back ? "back" : "settings",
@@ -1069,22 +1078,27 @@ function App() {
       ) : settings ? (
         <section className="prefs">
           <div className="tabs">
-            {["ChatGPT", "API", "Claude Code", s.audio, "Ollama"].map(
-              (name, i) => (
-                <button
-                  key={name}
-                  disabled={phase === "login"}
-                  aria-pressed={i === panel}
-                  onClick={() => {
-                    showPanel(i);
-                    setCopy("");
-                    setResponse("");
-                  }}
-                >
-                  {name}
-                </button>
-              ),
-            )}
+            {[
+              "ChatGPT",
+              "API",
+              "Claude Code",
+              s.audio,
+              "Ollama",
+              ...(updates.able ? [t ? "Sürüm" : "Version"] : []),
+            ].map((name, i) => (
+              <button
+                key={name}
+                disabled={phase === "login"}
+                aria-pressed={i === panel}
+                onClick={() => {
+                  showPanel(i);
+                  setCopy("");
+                  setResponse("");
+                }}
+              >
+                {name}
+              </button>
+            ))}
           </div>
           {response && <aside role="alert">{response}</aside>}
           {panel === 0 ? (
@@ -1174,6 +1188,8 @@ function App() {
               </div>
               <code>{copy}</code>
             </div>
+          ) : panel === 5 ? (
+            <Updates tr={t} updates={updates} occupied={occupied} />
           ) : panel === 4 ? (
             <Local tr={lang === "tr"} onUse={(name) => activate(false, name)} />
           ) : (

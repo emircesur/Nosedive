@@ -16,6 +16,7 @@ mod providers;
 #[cfg(all(test, windows))]
 mod smoke;
 mod turn;
+mod update;
 mod vps;
 
 #[tauri::command]
@@ -117,6 +118,7 @@ async fn transcribe(samples: Vec<i16>, language: String) -> Result<String, &'sta
 }
 
 fn main() {
+    update::begin();
     tauri::Builder::default()
         .manage(control::Controller::default())
         .on_window_event(|window, event| {
@@ -177,6 +179,9 @@ fn main() {
             keys::talk_key,
             keys::stop_everything,
             feedback,
+            update::version,
+            update::update_check,
+            update::update_install,
             providers::use_key,
             providers::forget_key,
             providers::api_ask,

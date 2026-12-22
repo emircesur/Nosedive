@@ -23,6 +23,7 @@
 | Local text model | Submitted prompt and optional synthetic command examples | Ollama on 127.0.0.1:11434, with redirects and proxy use disabled |
 | ChatGPT sign-in | Random app host ID, registered client ID and account subject hash on disk, access token in memory | Browser authorization, loopback callback, token exchange, public keys and model list |
 | Model prompt | Submitted text, system instructions, model ID and optional synthetic plan examples | Selected service only, using its session token or API key |
+| Update check, on by default | Nothing about you or your use. GitHub sees your IP address and the name Nosedive | GitHub, when the app opens and every 12 hours. The download starts only after a click. Turn it off in **Settings → Version** |
 | Optional vision benchmark | Synthetic images and goals | Local Ollama server on the explicitly supplied port |
 
 There is no telemetry. Build tooling can download dependencies and advisory databases. Do not put secrets in shell arguments or terminal history. Screen capture is disabled by default. Capture does not run OCR, read accessibility field values or save images. Visible sensitive information can still appear in raw pixels. Close it before capture. A display selection is explicit permission for that local preview alone. There is no implied provider consent.

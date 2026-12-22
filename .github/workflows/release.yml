@@ -67,6 +67,8 @@ jobs:
           Nosedive-Windows-x64/nosedive.exe --version | tee version.txt
           grep -qF "$VERSION" version.txt
           Nosedive-Windows-x64/nosedive.exe run "aşağı kaydır"
+      # Installed copies must be able to read what this release ships.
+      - run: cargo test --release --locked --manifest-path apps/desktop/src-tauri/Cargo.toml the_built_package -- --ignored
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: nosedive-release
