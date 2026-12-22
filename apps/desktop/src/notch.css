@@ -1,0 +1,229 @@
+body:has(main[data-notch="true"]) {
+  padding: 0;
+}
+#root:has(main[data-notch="true"]) {
+  height: auto;
+}
+main[data-notch="true"] {
+  --ink: #f2f7f5;
+  --muted: #a9bab4;
+  --accent: #6fe3b6;
+  --hair: #ffffff1f;
+  --surface: #ffffff14;
+  --tint: #1f4a3c;
+  color: var(--ink);
+  color-scheme: dark;
+  width: 480px;
+  height: auto;
+  background: #0b100f;
+  border: 0;
+  border-radius: 0 0 24px 24px;
+  box-shadow: inset 0 -1px #ffffff1c;
+}
+main[data-notch="true"]:has(.notch[data-open="false"]) {
+  width: 330px;
+}
+main[data-notch="true"] > aside {
+  color: #ffb3a6;
+  font-size: 12.5px;
+  padding: 0 16px 12px;
+}
+.notch button:not(:disabled):hover {
+  background-color: #ffffff1c;
+}
+.notchBar {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  height: 48px;
+  padding: 0 10px;
+}
+.notchTitle {
+  flex: 1;
+  min-width: 0;
+  justify-content: flex-start;
+  gap: 9px;
+  padding: 3px 8px 3px 3px;
+  border-radius: 14px;
+  font-weight: 600;
+  font-size: 13.5px;
+}
+.notchTitle .mascot {
+  --size: 34px;
+}
+.notchTitle span:last-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.notch .icon {
+  color: var(--muted);
+}
+.talk {
+  width: 38px;
+  height: 34px;
+  border-radius: 17px;
+  padding: 0;
+  background: #0aa273;
+  color: white;
+  touch-action: none;
+}
+.notch .talk:not(:disabled):hover {
+  background: #0cb884;
+}
+.talk[data-on="true"],
+.notch .talk[data-on="true"]:not(:disabled):hover {
+  background: #d9573f;
+}
+.meter {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  height: 18px;
+}
+.meter i {
+  width: 3px;
+  height: 7px;
+  border-radius: 2px;
+  background: currentColor;
+}
+.notchBody {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  padding: 0 14px 12px;
+}
+.notchBody > nav {
+  display: flex;
+  gap: 2px;
+}
+.notchBody > nav button {
+  flex: 1;
+  font-size: 12.5px;
+  font-weight: 550;
+  padding: 5px 4px;
+  border-radius: 9px;
+  color: var(--muted);
+}
+.notchBody > nav button[aria-pressed="true"] {
+  background: var(--surface);
+  color: var(--accent);
+}
+.notchNotice {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  font-size: 13px;
+  color: #ffd9a8;
+}
+.notchNotice .small {
+  margin-left: auto;
+  flex: none;
+}
+.notchText {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  max-height: 190px;
+  overflow: auto;
+  scrollbar-width: thin;
+  font-size: 14px;
+  user-select: text;
+}
+.notchText p {
+  color: var(--ink);
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+.notchText .asked {
+  color: var(--muted);
+  font-size: 12.5px;
+}
+.notchText .copyReply {
+  opacity: 0.8;
+}
+.notch .rich code,
+.notch .rich pre {
+  background: #ffffff17;
+}
+.notch .rich pre code {
+  background: none;
+}
+.notchInput {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 5px 5px 13px;
+  border: 1px solid var(--hair);
+  border-radius: 17px;
+  background: #ffffff0d;
+}
+.notchInput:focus-within {
+  border-color: #6fe3b69c;
+}
+.notchInput textarea {
+  font-size: 14px;
+  max-height: 80px;
+}
+.notch textarea::placeholder,
+.notch .field::placeholder {
+  color: #93a49e;
+}
+.notchInput .submit {
+  width: 31px;
+  height: 31px;
+  min-height: 31px;
+}
+.notch .submit:disabled {
+  background: #ffffff17;
+  color: #93a49e;
+}
+.notchFoot {
+  color: var(--muted);
+  font-size: 11.5px;
+}
+.notch .small,
+.notch .field,
+.notch select {
+  color: var(--ink);
+  background: var(--surface);
+}
+.notch option {
+  background: #172421;
+  color: var(--ink);
+}
+/* The desktop control panel inside the strip */
+.notch .live {
+  margin: 0;
+  padding: 0;
+  gap: 8px;
+  overflow: visible;
+  animation: none;
+}
+.notch .live .hint {
+  display: none;
+}
+.notch .live .liveStatus {
+  gap: 7px;
+  animation: none;
+}
+.notch .live .primary {
+  min-height: 34px;
+}
+.notch .liveStatus .replacement,
+.notch .stageDetail {
+  background: #ffffff12;
+  color: var(--ink);
+}
+.notch .liveStatus .replacement {
+  max-height: 80px;
+}
+.notch .liveStatus .replacement bdi {
+  color: var(--ink);
+}
+.notch .liveFoot {
+  text-align: left;
+}
+.notch .live label {
+  color: var(--ink);
+}

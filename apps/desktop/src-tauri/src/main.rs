@@ -7,6 +7,7 @@ mod control;
 #[cfg(windows)]
 mod indicator;
 mod nose;
+mod notch;
 mod ollama;
 mod pet;
 mod providers;
@@ -143,6 +144,7 @@ fn main() {
             nose::profile_remove,
             turn::stop_replies,
             pet::edge_pet,
+            notch::notch,
             vps::vps_once,
             bridge::bridge_open,
             bridge::bridge_code,

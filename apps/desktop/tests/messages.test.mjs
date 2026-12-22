@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { blocks, inline } from "../src/markdown.ts";
 import { bytes, parsed, recipeList } from "../src/store.ts";
-import { spoken } from "../src/logic.ts";
+import { dictatedSteps, spoken } from "../src/logic.ts";
 
 test("replies keep their text and never become markup", () => {
   assert.deepEqual(inline("a **b** `c*d*` *e* 2*3*4 snake_case"), [
@@ -53,4 +53,15 @@ test("noise is not treated as speech", () => {
   for (const s of ["", " ... ", "[BLANK_AUDIO]", "(müzik)", "*cough*"])
     assert.ok(!spoken(s), s);
   for (const s of ["Merhaba.", "42", "[noise] evet"]) assert.ok(spoken(s), s);
+});
+test("dictated steps become editable rule steps", () => {
+  for (const [said, steps] of [
+    ["Press Search, then press New.", "Press Search > press New"],
+    ["Yaz Elif, sonra bas Ara.", "Yaz Elif > bas Ara"],
+    ["yaz Elif ve sonra bas Kaydet", "yaz Elif > bas Kaydet"],
+    ["bas Sonraki", "bas Sonraki"],
+    ["type Athena", "type Athena"],
+    ["", ""],
+  ])
+    assert.equal(dictatedSteps(said), steps);
 });

@@ -35,6 +35,14 @@ The WebView2 test checks language, provider selection, the control switch and Dr
 
 The implementation follows Microsoft's [UI Automation threading guidance](https://learn.microsoft.com/en-us/windows/win32/winauto/uiauto-threading) and checks the result of [SendInput](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-sendinput). It does not elevate privileges or bypass Windows integrity restrictions.
 
+## Dock at the top of the screen
+
+Press the dock icon in the header to shrink Nosedive into a strip at the top center of the current display. Enable **Move to the top of the screen on start** in Control to do this for every task. The strip shows the current step, approvals and results. Switch between chat and control modes, or type in the field.
+
+Hold the microphone button or Ctrl+Space while the strip has focus to talk. A short tap keeps listening until the next tap. Allow the microphone once in **Voice & motion** first. In a task, speech only fills in the editable steps. With local rules "then" or "sonra" becomes `>`. Starting and every approval stay manual, and dictation is off while a step runs. A selected Ollama model answers spoken chat directly. Cloud chat waits for you to press Send.
+
+Collapse the strip to free more space. It covers the top center of the display, so use the full window for targets underneath it. Double Escape stops the task and keeps the strip open.
+
 ## Reviewed tasks
 
 [The Nose task flow](nose.md) adds a separate window-scoped loop. The user starts it manually. Local rules or a selected local model may propose one operation at a time. The app checks each proposal, requests approval and observes the new control tree. No model result can grant permission.

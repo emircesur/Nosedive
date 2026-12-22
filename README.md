@@ -28,7 +28,7 @@ On Windows, open `nosedive-desktop.exe` with `nosedive.exe` beside it. Review th
 
 For local model access, start Ollama, open **Connections → Ollama** and select an installed model. No subscription is required.
 
-Try [Windows Control](docs/windows-control.md) first in Guide, which marks the selected target. Background uses Windows accessibility for suitable buttons and fields. Drive can move the mouse, click a button or scroll. Keep the target visible. Review each selection, then allow it once or cancel. Double Escape stops pending selections. The CLI and ordinary plans stay in preview. Nose tasks can propose up to six actions per selected window. Every real operation needs separate approval.
+Try [Windows Control](docs/windows-control.md) first in Guide, which marks the selected target. Background uses Windows accessibility for suitable buttons and fields. Drive can move the mouse, click a button or scroll. Keep the target visible. Review each selection, then allow it once or cancel. Double Escape stops pending selections. The window can [dock at the top of the screen](docs/windows-control.md#dock-at-the-top-of-the-screen) while a task runs, with typing and hold-to-talk. The CLI and ordinary plans stay in preview. Nose tasks can propose up to six actions per selected window. Every real operation needs separate approval.
 
 Two stdio MCP profiles are available. Run `nosedive mcp` for five individual tools or `nosedive mcp --compact` for search and batch preview. Both use synthetic data only.
 
