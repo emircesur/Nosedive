@@ -100,6 +100,13 @@ pub enum Intent {
     Open(String),
     Switch(String),
     Research(String),
+    /// Opens an icon on the desktop.
+    Desktop(String),
+    /// Looks up what a named feature, or the control under the pointer, does.
+    Explain {
+        name: Option<String>,
+        english: bool,
+    },
     /// Reverses the last action where that is possible.
     TakeBack,
     /// Saves the last answer as a text file.
@@ -270,7 +277,154 @@ pub fn interpret(input: &str) -> Option<Intent> {
     Some(fixed)
 }
 
+/// "Bu tuş ne işe yarıyor?", "bıçak aracı ne işe yarar" or "what does this button do".
+fn question(original: &str) -> Option<Intent> {
+    const THINGS: [&str; 24] = [
+        "tuş",
+        "tuşu",
+        "düğme",
+        "düğmesi",
+        "buton",
+        "butonu",
+        "simge",
+        "simgesi",
+        "ikon",
+        "ikonu",
+        "araç",
+        "araci",
+        "özellik",
+        "özelliği",
+        "ayar",
+        "ayari",
+        "seçenek",
+        "seçeneği",
+        "menü",
+        "menüsü",
+        "efekt",
+        "efekti",
+        "panel",
+        "paneli",
+    ];
+    const ENGLISH: [&str; 9] = [
+        "button", "icon", "tool", "feature", "setting", "option", "menu", "effect", "panel",
+    ];
+    let words = plain(original);
+    let list: Vec<_> = words.split(' ').collect();
+    let explain = |name: Option<String>, english| Some(Intent::Explain { name, english });
+    // Raw and plain words can differ in number, so names are taken from the raw text.
+    let raw: Vec<_> = original.split_whitespace().collect();
+    let endings: [&[&str]; 9] = [
+        &["ne", "işe", "yariyor"],
+        &["ne", "işe", "yariyo"],
+        &["ne", "işe", "yarar"],
+        &["neye", "yariyor"],
+        &["neye", "yarar"],
+        &["ne", "yapiyor"],
+        &["ne", "yapar"],
+        &["nedir"],
+        &["ne"],
+    ];
+    if let Some(end) = endings.iter().find(|e| list.ends_with(e)) {
+        let rest = &list[..list.len() - end.len()];
+        let last = rest.last()?;
+        if ["bu", "şu"].contains(last) {
+            return explain(None, false);
+        }
+        if THINGS.contains(last) {
+            let before = rest.len().checked_sub(2).map(|i| rest[i]);
+            if before.is_some_and(|w| ["bu", "şu"].contains(&w)) {
+                return explain(None, false);
+            }
+            let name = raw.get(..raw.len().saturating_sub(end.len()))?;
+            if (2..=5).contains(&name.len()) {
+                return explain(Some(name.join(" ")), false);
+            }
+        }
+        return None;
+    }
+    let tail = words
+        .strip_prefix("what does ")
+        .and_then(|w| w.strip_suffix(" do"))
+        .or_else(|| words.strip_prefix("what is "))?;
+    let parts: Vec<_> = tail.split(' ').collect();
+    if parts[0] == "this" || parts[0] == "that" {
+        return match parts.len() {
+            1 => explain(None, true),
+            2 if ENGLISH.contains(&parts[1]) => explain(None, true),
+            _ => None,
+        };
+    }
+    let name = parts.strip_prefix(&["the"]).unwrap_or(&parts);
+    ((2..=5).contains(&name.len()) && ENGLISH.contains(name.last()?))
+        .then(|| explain(Some(name.join(" ")), true))?
+}
+/// "Masaüstündeki Fotoğraflar'ı aç", "masaüstümde Oyun'a tıkla" or "open Game on my desktop".
+fn on_desktop(original: &str) -> Option<Intent> {
+    let raw: Vec<_> = original.split_whitespace().collect();
+    let words: Vec<_> = raw.iter().map(|w| plain(w)).collect();
+    let name = |parts: &[&str]| {
+        let text = parts.join(" ");
+        let text = unquoted(trimmed(&text));
+        (!text.is_empty() && text.len() <= 100).then(|| Intent::Desktop(text.to_owned()))
+    };
+    let last = words.last()?;
+    if raw.len() >= 3
+        && words[0].starts_with("masaüstü")
+        && ["tikla", "bas", "aç"].contains(&last.as_str())
+    {
+        let end = raw.len() - 1 - usize::from(words[raw.len() - 2] == "çift");
+        return name(raw.get(1..end)?);
+    }
+    let first = words.first()?;
+    if !["click", "open", "press"].contains(&first.as_str())
+        && !(first == "double" && words.get(1).is_some_and(|w| w == "click"))
+    {
+        return None;
+    }
+    let end = raw.len().checked_sub(3)?;
+    let place = words[end..].join(" ");
+    if place != "on the desktop" && place != "on my desktop" {
+        return None;
+    }
+    let start = 1 + usize::from(first == "double");
+    let start = start + usize::from(words.get(start).is_some_and(|w| w == "on"));
+    name(raw.get(start..end)?)
+}
+/// A plain web address such as "youtube.com'u". Never a path, a port or a program.
+pub fn site(name: &str) -> Option<String> {
+    let name = name.split(['\'', '’']).next()?.trim().to_lowercase();
+    let end = name.rsplit_once('.')?.1;
+    let known = ![
+        "exe", "txt", "pdf", "doc", "docx", "zip", "lnk", "msi", "bat", "cmd", "js",
+    ]
+    .contains(&end);
+    let fine = (2..=10).contains(&end.len())
+        && end.chars().all(|c| c.is_ascii_lowercase())
+        && name.len() <= 100
+        && name
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '.' || c == '-');
+    (known && fine)
+        .then(|| url::Url::parse(&format!("https://{name}/")).ok())?
+        .map(Into::into)
+}
+/// Files that run code ask, even when other files open after a countdown.
+pub fn runs(file: &str) -> bool {
+    let file = file.to_lowercase();
+    [
+        "exe", "bat", "cmd", "com", "msi", "ps1", "vbs", "js", "wsf", "scr", "reg", "jar", "hta",
+    ]
+    .iter()
+    .any(|end| {
+        file.strip_suffix(end)
+            .is_some_and(|rest| rest.ends_with('.'))
+    })
+}
+
 fn phrase(original: &str, words: &str) -> Option<Intent> {
+    if let Some(found) = question(original).or_else(|| on_desktop(original)) {
+        return Some(found);
+    }
     let list: Vec<_> = words.split(' ').collect();
     // Keep words and original text aligned. "Ara'ya" is one word here and two when plain.
     let raw: Vec<_> = original.split_whitespace().collect();
@@ -613,10 +767,15 @@ pub fn risk(intent: &Intent, label: &str, app: &str, around: &str) -> Risk {
         Intent::Stop | Intent::Cancel | Intent::Scroll(_) | Intent::Switch(_) => Risk::Low,
         Intent::TakeBack | Intent::Note => Risk::Low,
         // Research only follows links and reads.
-        Intent::Research(_) => Risk::Low,
+        Intent::Research(_) | Intent::Explain { .. } => Risk::Low,
         Intent::Key(k) if k.harmless() && (browser(app) || !k.for_tabs()) => Risk::Low,
         Intent::Key(_) if enter && runs_commands(app) => Risk::Critical,
-        Intent::Key(_) | Intent::Press(_) | Intent::Type { .. } | Intent::Open(_)
+        Intent::Open(_) | Intent::Desktop(_) if runs(label) => Risk::High,
+        Intent::Key(_)
+        | Intent::Press(_)
+        | Intent::Type { .. }
+        | Intent::Open(_)
+        | Intent::Desktop(_)
             if irreversible(label) || ((enter || agrees(label)) && irreversible(around)) =>
         {
             Risk::Critical
@@ -625,6 +784,8 @@ pub fn risk(intent: &Intent, label: &str, app: &str, around: &str) -> Risk {
         Intent::Key(_) | Intent::Press(_) | Intent::Type { .. } if high || runs_commands(app) => {
             Risk::High
         }
+        // Opening an icon called "Password list" only shows it.
+        Intent::Desktop(_) => Risk::Medium,
         Intent::Open(_) if high => Risk::High,
         Intent::Key(_) | Intent::Press(_) | Intent::Type { .. } | Intent::Open(_) => Risk::Medium,
     }
@@ -664,7 +825,9 @@ pub fn take_back(done: &Intent, kind: &str, label: &str, app: &str) -> Reverse {
             "button" | "menu" if !browser(app) => undo(),
             _ => Reverse::Nothing,
         },
-        Intent::Open(_) | Intent::Switch(_) | Intent::Research(_) => Reverse::Window,
+        Intent::Open(_) | Intent::Desktop(_) | Intent::Switch(_) | Intent::Research(_) => {
+            Reverse::Window
+        }
         _ => Reverse::Nothing,
     }
 }
@@ -837,14 +1000,14 @@ impl Policy {
         if risk == Risk::Critical {
             return Gate::Ask;
         }
-        if matches!(intent, Intent::Research(_)) {
+        if matches!(intent, Intent::Research(_) | Intent::Explain { .. }) {
             return self.research;
         }
         if risk == Risk::Low {
             return self.low;
         }
         // Opening a program is not an action inside the current one.
-        if !matches!(intent, Intent::Open(_))
+        if !matches!(intent, Intent::Open(_) | Intent::Desktop(_))
             && let Some((_, own)) = self
                 .apps
                 .iter()
@@ -928,6 +1091,14 @@ pub fn choice(raw: &Value, heard: &str, controls: &[Value]) -> Result<Choice> {
             }
             Choice::Act(Intent::Research(text.to_owned()), None)
         }
+        // The feature has to be one the person named, otherwise the pointer decides.
+        "explain" => Choice::Act(
+            Intent::Explain {
+                name: (named(text) && text.len() <= 100).then(|| text.to_owned()),
+                english: heard.is_ascii() && plain(heard).contains("what"),
+            },
+            None,
+        ),
         "scroll_down" => Choice::Act(Intent::Scroll(3), None),
         "scroll_up" => Choice::Act(Intent::Scroll(-3), None),
         "undo" => Choice::Act(Intent::TakeBack, None),
@@ -1049,6 +1220,64 @@ mod tests {
             assert_eq!(interpret(s), None, "{s}");
         }
         assert_eq!(interpret(&"a ".repeat(400)), None);
+    }
+    #[test]
+    fn questions_about_the_app_and_desktop_icons() {
+        let ask = |name: Option<&str>, english| {
+            Some(Intent::Explain {
+                name: name.map(Into::into),
+                english,
+            })
+        };
+        for s in [
+            "Bu tuş ne işe yarıyor?",
+            "Bu ne işe yarar?",
+            "Ya şu videoyu editliyorum, bu tuş neye yarıyor?",
+            "şu simge ne",
+            "Bu nedir?",
+        ] {
+            assert_eq!(interpret(s), ask(None, false), "{s}");
+        }
+        assert_eq!(
+            interpret("Bıçak aracı ne işe yarıyor?"),
+            ask(Some("Bıçak aracı"), false)
+        );
+        assert_eq!(interpret("What does this button do?"), ask(None, true));
+        assert_eq!(
+            interpret("what does the razor tool do"),
+            ask(Some("razor tool"), true)
+        );
+        for s in ["patates ne işe yarar", "hava ne", "what is love", "ne"] {
+            assert_eq!(interpret(s), None, "{s}");
+        }
+        let icon = |s: &str| Some(Intent::Desktop(s.into()));
+        assert_eq!(interpret("Masaüstümde Oyun'a tıkla"), icon("Oyun'a"));
+        assert_eq!(
+            interpret("masaüstündeki Tatil Fotoğrafları'na çift tıkla"),
+            icon("Tatil Fotoğrafları'na")
+        );
+        assert_eq!(interpret("open Game on my desktop"), icon("Game"));
+        assert_eq!(
+            interpret("Masaüstünü aç"),
+            Some(Intent::Open("Masaüstünü".into()))
+        );
+        assert_eq!(
+            site("YouTube.com'u").as_deref(),
+            Some("https://youtube.com/")
+        );
+        for s in [
+            "notlar.txt",
+            "youtube",
+            "a.com/x",
+            "kur.exe",
+            "a b.com",
+            "x.c0m",
+        ] {
+            assert_eq!(site(s), None, "{s}");
+        }
+        let desktop = Intent::Desktop("x".into());
+        assert_eq!(risk(&desktop, "Kurulum.EXE", "", ""), Risk::High);
+        assert_eq!(risk(&desktop, "Tatil", "", ""), Risk::Medium);
     }
     #[test]
     fn stop_words_are_whole_sentences() {

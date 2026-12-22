@@ -9,6 +9,8 @@ Talk to your computer and watch it happen. Windows x64, unsigned preview.
 - **Live mode.** Start it on the whole computer or in one window, then say or type things like "scroll down", "press Search", "type Elif" or "open Notepad". English and Turkish. The strip shows what was heard, what comes next and what was done.
 - **You choose how it asks.** Scrolling and tab changes run at once. Pressing, typing and opening count down for two seconds. Sending and signing in ask. Each level can be changed, also per app. Deleting and paying always ask, and no setting turns that off.
 - **Your hands win.** Moving the mouse or pressing a key drops a waiting action. Turn on "Work together" to keep using the computer while it works.
+- **Ask about a button.** Point at it and say "what does this button do?". It looks it up, closes the tab and tells you.
+- Open desktop icons, your folders and websites by name.
 - **Approve by voice.** Say "allow", or "allow delete" when something is deleted or paid.
 - **Hey Nose.** Optional wake phrase that starts live mode in the window in front. Local speech recognition only.
 - **Saved commands.** Give a list of steps a name and run it with "run morning routine".

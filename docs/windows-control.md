@@ -55,15 +55,18 @@ Then talk or type. One sentence is one action. The desktop itself and password m
 | "press enter", "redo", "ctrl z" | Sends that shortcut |
 | "undo" | Reverses the last action: scrolls back, reopens the tab, unticks the box, returns to the previous window or sends Ctrl+Z |
 | "open Notepad" | Starts an app from the Start menu and continues in its window |
+| "open Downloads", "open youtube.com" | Opens one of your folders or a website |
+| "open Photos on my desktop" | Opens a desktop icon. Programs and scripts ask first |
 | "switch to Chrome" | Continues in another open window |
 | "research solar panels" | Reads the web and answers with sources |
 | "save to notes" | Writes the last answer to a text file in `Documents\Nosedive` |
 | "run morning routine" | Runs a [saved command](#saved-commands) |
 | "allow" | Answers the question on screen |
+| "what does this button do?" | Looks up the button under your pointer, closes the tab and tells you. Or name it: "what does the razor tool do?" |
 | "cancel" | Drops the waiting action and keeps listening |
 | "stop" | Ends everything, including the microphone |
 
-Turkish works the same way: "aşağı in", "Ara'ya bas", "Arama alanına Elif yaz", "Not Defteri'ni aç", "Chrome'a geç", "araştır: güneş paneli", "geri al", "notlara kaydet", "sabah rutinini aç", "izin ver", "vazgeç", "dur".
+Turkish works the same way: "aşağı in", "Ara'ya bas", "Arama alanına Elif yaz", "Not Defteri'ni aç", "masaüstündeki Oyun'a tıkla", "bu tuş ne işe yarıyor?", "Chrome'a geç", "araştır: güneş paneli", "geri al", "notlara kaydet", "sabah rutinini aç", "izin ver", "vazgeç", "dur".
 
 ### What asks and what does not
 
@@ -83,6 +86,10 @@ Click **Allow once** or say "allow". For deleting and paying, name the action to
 ### Your mouse and keyboard
 
 By default, moving the mouse or pressing a key drops an action that is counting down. With **Work together** on, your input only delays it: Nosedive waits for a short pause, acts, and returns to your window. Double Escape and "stop" always end everything. Windows may hide key presses from Nosedive while a program running as administrator is in front.
+
+### Ask about a button
+
+While you work in an app, hold the pointer over a button and ask "what does this button do?". Nosedive reads the button's name, searches for it together with the app's name, reads a few pages with your Ollama model, closes the tab it opened and answers. The window title is never searched, since it can contain a file name. Some editors draw buttons without readable names. Say the name instead: "what does the razor tool do?". Without a model, the search results stay open for you to read.
 
 ### Hey Nose
 

@@ -70,6 +70,7 @@ const deed: Record<string, [string, string]> = {
   switch: ["Pencereye geç", "Switch to"],
   research: ["Araştır", "Research"],
   routine: ["Kayıtlı komut bitti", "Saved command finished"],
+  explain: ["Ne işe yaradığına bak", "Look up"],
   note: ["Notlara kaydedildi", "Saved to Documents\\Nosedive"],
   next_tab: ["Sonraki sekme", "Next tab"],
   previous_tab: ["Önceki sekme", "Previous tab"],
@@ -125,6 +126,14 @@ const reasons: Record<string, [string, string]> = {
     "Name the action too when it deletes or pays.",
   ],
   noundo: ["Bu işlem geri alınamıyor.", "This action cannot be undone."],
+  pointat: [
+    "Fareyi sorduğun düğmenin üstünde tutup tekrar sor.",
+    "Hold the pointer over the button and ask again.",
+  ],
+  noname: [
+    "Bu düğmenin adını okuyamadım. Adını söyle: “bıçak aracı ne işe yarıyor?”",
+    "Could not read that button's name. Say it: “what does the razor tool do?”",
+  ],
   noanswer: [
     "Kaydedilecek bir yanıt yok. Önce bir araştırma yap.",
     "There is no answer to save. Research something first.",
@@ -176,7 +185,10 @@ const reasons: Record<string, [string, string]> = {
     "Still working. Say “cancel” to end it.",
   ],
   self: ["Nosedive dışında bir pencere seç.", "Pick a window of another app."],
-  desktop: ["Masaüstü yerine bir pencere seç.", "Pick a window."],
+  desktop: [
+    "Önde bir pencere yok. Önce bir uygulama aç.",
+    "No window is in front. Open an app first.",
+  ],
   voice: [
     "Sesi yazıya çeviremedim. Yazarak sürdürebilirsin.",
     "Could not transcribe. You can keep typing.",
@@ -866,12 +878,19 @@ export function Flow({
       </p>
       <p className="samples">
         {(tr
-          ? ["Aşağı in", "Ara'ya bas", "Elif yaz", "Araştır: güneş paneli"]
+          ? [
+              "Aşağı in",
+              "Ara'ya bas",
+              "Elif yaz",
+              "Araştır: güneş paneli",
+              "Bu tuş ne işe yarıyor?",
+            ]
           : [
               "Scroll down",
               "Press Search",
               "Type Elif",
               "Research solar panels",
+              "What does this button do?",
             ]
         ).map((s) => (
           <span key={s}>“{s}”</span>

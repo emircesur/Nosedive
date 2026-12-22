@@ -13,7 +13,7 @@ use windows::{
         System::Com::{COINIT_APARTMENTTHREADED, CoTaskMemFree},
         UI::Shell::*,
     },
-    core::{HSTRING, w},
+    core::{GUID, HSTRING, w},
 };
 
 /// The window a session works on. The handle is rechecked before every use.
@@ -486,10 +486,12 @@ fn frontmost() -> Result<Place> {
     // SAFETY: only described. `Place` refuses Nosedive, the desktop and protected apps.
     let front = unsafe { GetForegroundWindow() };
     match Place::of(front) {
-        Err("self" | "desktop") => windows_in_order()
+        Err("self") => windows_in_order()
             .into_iter()
+            // SAFETY: the handle was just listed.
+            .filter(|&hwnd| unsafe { IsIconic(hwnd) } == 0)
             .find_map(|hwnd| match Place::of(hwnd) {
-                Err("self" | "desktop") => None,
+                Err("self") => None,
                 other => Some(other),
             })
             .unwrap_or(Err("desktop")),
@@ -536,14 +538,22 @@ fn in_shell<T: Send + 'static>(work: impl FnOnce() -> Result<T> + Send + 'static
     .map_err(|_| "unavailable")?
 }
 fn programs() -> Result<Vec<(String, String)>> {
-    in_shell(|| {
+    let list = listed(&FOLDERID_AppsFolder, SIGDN_PARENTRELATIVEPARSING)?;
+    Ok(list
+        .into_iter()
+        .map(|(name, id)| (name, format!("shell:AppsFolder\\{id}")))
+        .collect())
+}
+/// Icons on the desktop, including shortcuts for all users.
+fn icons() -> Result<Vec<(String, String)>> {
+    listed(&FOLDERID_Desktop, SIGDN_DESKTOPABSOLUTEPARSING)
+}
+/// Names and shell addresses of one folder, as Explorer shows them.
+fn listed(folder: &'static GUID, form: SIGDN) -> Result<Vec<(String, String)>> {
+    in_shell(move || {
         // SAFETY: shell strings are copied and released right away.
         unsafe {
-            let folder: IShellItem = uia(SHGetKnownFolderItem(
-                &FOLDERID_AppsFolder,
-                KF_FLAG_DEFAULT,
-                None,
-            ))?;
+            let folder: IShellItem = uia(SHGetKnownFolderItem(folder, KF_FLAG_DEFAULT, None))?;
             let items: IEnumShellItems = uia(folder.BindToHandler(None, &BHID_EnumItems))?;
             let text = |item: &IShellItem, form| {
                 let raw = item.GetDisplayName(form).ok()?;
@@ -555,10 +565,9 @@ fn programs() -> Result<Vec<(String, String)>> {
             let mut slot = [None];
             while out.len() < 2000 && items.Next(&mut slot, None).is_ok() {
                 let Some(item) = slot[0].take() else { break };
-                if let (Some(name), Some(id)) = (
-                    text(&item, SIGDN_NORMALDISPLAY),
-                    text(&item, SIGDN_PARENTRELATIVEPARSING),
-                ) {
+                if let (Some(name), Some(id)) =
+                    (text(&item, SIGDN_NORMALDISPLAY), text(&item, form))
+                {
                     out.push((clean(&name, 100), id));
                 }
             }
@@ -566,10 +575,36 @@ fn programs() -> Result<Vec<(String, String)>> {
         }
     })
 }
-fn launch(id: String) -> Result<()> {
+/// The person's own folders by their spoken names.
+fn folders() -> Vec<(String, String)> {
+    [
+        ("indirilenler", "Downloads"),
+        ("indirilenler klasörü", "Downloads"),
+        ("downloads", "Downloads"),
+        ("belgeler", "Personal"),
+        ("belgeler klasörü", "Personal"),
+        ("belgelerim", "Personal"),
+        ("documents", "Personal"),
+        ("resimler", "My Pictures"),
+        ("resimler klasörü", "My Pictures"),
+        ("pictures", "My Pictures"),
+        ("videolar", "My Video"),
+        ("videolar klasörü", "My Video"),
+        ("videos", "My Video"),
+        ("müzikler", "My Music"),
+        ("müzik klasörü", "My Music"),
+        ("masaüstü", "Desktop"),
+        ("masaüstü klasörü", "Desktop"),
+        ("desktop", "Desktop"),
+    ]
+    .map(|(name, id)| (name.to_owned(), format!("shell:{id}")))
+    .into()
+}
+/// `target` comes from the shell's own lists above, never from a sentence.
+fn launch(target: String) -> Result<()> {
     in_shell(move || {
-        let target = HSTRING::from(format!("shell:AppsFolder\\{id}"));
-        // SAFETY: opens an entry that the Start menu itself listed, without arguments.
+        let target = HSTRING::from(target);
+        // SAFETY: opens an entry that the shell itself listed, without arguments.
         let code = unsafe {
             ShellExecuteW(
                 None,
@@ -746,6 +781,22 @@ impl Worker<'_> {
         result
     }
 
+    /// Closes the tab in front as long as it shows a page that was opened for research.
+    pub(super) fn close_visited(&self, turn: u64, visited: &[String]) -> Result<()> {
+        for _ in 0..visited.len().min(6) {
+            self.yield_to_person(turn)?;
+            match self.address() {
+                Ok(url) if visited.contains(&url) => {}
+                _ => break,
+            }
+            self.with_focus(turn, |place| {
+                focused(&self.client, place)?;
+                inject(&chord(Key::CloseTab))
+            })?;
+            self.pause(turn, 500)?;
+        }
+        Ok(())
+    }
     pub(super) fn go_back(&self, turn: u64) -> Result<()> {
         self.with_focus(turn, |place| {
             focused(&self.client, place)?;
@@ -939,10 +990,51 @@ impl Worker<'_> {
         Ok(false)
     }
     fn opening(&mut self, turn: u64, name: &str) -> Result<Value> {
-        let list = programs()?;
+        let pick = |list: Vec<(String, String)>| {
+            let i = spoken::matching(name, list.iter().map(|p| p.0.as_str()))?;
+            Ok(list[i].clone())
+        };
+        // A program wins over a desktop shortcut or folder with the same name.
+        let found = match pick(programs()?) {
+            Err("notfound") => match pick(icons()?) {
+                Err("notfound") => pick(folders()),
+                other => other,
+            },
+            other => other,
+        };
+        match found {
+            Ok((label, id)) => self.launching(turn, Intent::Open(label.clone()), &label, id),
+            Err("notfound") => {
+                let address = spoken::site(name).ok_or("notfound")?;
+                let (gate, risk) = self.rate(&Intent::Open(address.clone()), &address);
+                let what = json!({"action":"open","label":address});
+                self.consent(turn, gate, risk, what.clone())?;
+                // SAFETY: only compared later.
+                let before = unsafe { GetForegroundWindow() };
+                webbrowser::open(&address).map_err(|_| "browser")?;
+                self.arrive(turn, before, Duration::from_secs(8), |p| {
+                    spoken::browser(&p.app)
+                })?;
+                Ok(what)
+            }
+            Err(reason) => Err(reason),
+        }
+    }
+    fn icon(&mut self, turn: u64, name: &str) -> Result<Value> {
+        let list = icons()?;
         let i = spoken::matching(name, list.iter().map(|p| p.0.as_str()))?;
         let (label, id) = list[i].clone();
-        let (gate, risk) = self.rate(&Intent::Open(label.clone()), &label);
+        self.launching(turn, Intent::Desktop(label.clone()), &label, id)
+    }
+    fn launching(&mut self, turn: u64, intent: Intent, label: &str, id: String) -> Result<Value> {
+        // Explorer may hide the extension, so the real file name is rated as well.
+        let file = id.rsplit('\\').next().unwrap_or("");
+        let rated = if id.starts_with("shell:") {
+            label.to_owned()
+        } else {
+            format!("{label} {file}")
+        };
+        let (gate, risk) = self.rate(&intent, &rated);
         let what = json!({"action":"open","label":label});
         self.consent(turn, gate, risk, what.clone())?;
         // SAFETY: only compared later.
@@ -979,6 +1071,14 @@ impl Worker<'_> {
                 })?;
                 Ok(what)
             }
+            // With the desktop in front, its icons are the only thing to press.
+            Intent::Press(name)
+                if chosen.is_none() && self.place.is_none() && self.blocked == "desktop" =>
+            {
+                self.icon(turn, &name)
+            }
+            Intent::Desktop(name) => self.icon(turn, &name),
+            Intent::Explain { name, english } => self.explain(turn, name, english),
             Intent::Press(name) => self.pressing(turn, &name, chosen),
             Intent::Type { text, field } => self.typing(turn, &text, field.as_deref(), chosen),
             Intent::Open(name) => self.opening(turn, &name),
@@ -990,6 +1090,68 @@ impl Worker<'_> {
             Intent::TakeBack => self.take_back(turn),
             Intent::Note => self.save_note(),
         }
+    }
+    /// The name of the control under the pointer and its window. Fields are left out,
+    /// because their names or contents may be private.
+    fn pointed(&self) -> Result<(String, Place)> {
+        let at = cursor()?;
+        let place = Place::of(root(at)?).map_err(|reason| match reason {
+            "self" | "desktop" => "pointat",
+            other => other,
+        })?;
+        // SAFETY: same apartment. The password flag is checked before a name is read.
+        unsafe {
+            let point = windows::Win32::Foundation::POINT { x: at.x, y: at.y };
+            let mut element = uia(self.client.ElementFromPoint(point))?;
+            let walker = uia(self.client.ControlViewWalker())?;
+            for _ in 0..3 {
+                if protected(&element)? {
+                    return Err("protected");
+                }
+                let role = uia(element.CurrentControlType())?;
+                if kind(role) == Some("edit")
+                    || [UIA_WindowControlTypeId, UIA_PaneControlTypeId].contains(&role)
+                {
+                    break;
+                }
+                for text in [element.CurrentName(), element.CurrentHelpText()] {
+                    let text = clean(&text.unwrap_or_default().to_string(), 60);
+                    if text.chars().any(char::is_alphabetic) {
+                        return Ok((text, place));
+                    }
+                }
+                match walker.GetParentElement(&element) {
+                    Ok(parent) => element = parent,
+                    Err(_) => break,
+                }
+            }
+        }
+        Err("noname")
+    }
+    /// Looks the feature up on the web, closes the tab again and returns to the app.
+    fn explain(&mut self, turn: u64, name: Option<String>, english: bool) -> Result<Value> {
+        let (label, origin) = match name {
+            Some(name) => (name, self.here()?.clone()),
+            None => self.pointed()?,
+        };
+        let app = origin.app.trim_end_matches(".exe").trim_end_matches(".EXE");
+        // Only the program and the control name are searched, never the window title.
+        let topic = if english {
+            format!("{app} \"{label}\" what does it do")
+        } else {
+            format!("{app} \"{label}\" ne işe yarar")
+        };
+        let what = json!({"action":"explain","label":label});
+        let visited = self.look_up(turn, &topic, what.clone())?;
+        if !visited.is_empty() {
+            self.close_visited(turn, &visited)?;
+            self.free_hands(turn)?;
+            // The person may have closed the app meanwhile. The answer is there already.
+            if activate(&self.client, &origin).is_ok() {
+                self.attach(origin)?;
+            }
+        }
+        Ok(what)
     }
     fn go_to(&mut self, turn: u64, place: Place) -> Result<Value> {
         place.alive()?;
@@ -1095,7 +1257,7 @@ impl Worker<'_> {
             // to the model below.
             let retry = matches!(
                 intent,
-                Intent::Press(_) | Intent::Open(_) | Intent::Switch(_)
+                Intent::Press(_) | Intent::Open(_) | Intent::Switch(_) | Intent::Desktop(_)
             );
             match self.perform(turn, intent, None) {
                 Err("notfound") if retry && self.model.is_some() => {}
@@ -1332,4 +1494,18 @@ pub(super) fn test_launch() {
     );
     // SAFETY: asks the window this test opened to close.
     unsafe { PostMessageW(opened, WM_CLOSE, 0, 0) };
+}
+/// What "what does this button do" would look up right now.
+#[cfg(test)]
+pub(super) fn test_pointed(client: IUIAutomation2) -> Result<String> {
+    let session = Session::default();
+    let policy = Policy::default();
+    let quiet = |_| Ok(());
+    test_worker(client, &session, &policy, &quiet)
+        .pointed()
+        .map(|found| found.0)
+}
+#[cfg(test)]
+pub(super) fn test_icons() -> Result<Vec<(String, String)>> {
+    icons()
 }

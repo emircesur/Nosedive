@@ -556,7 +556,31 @@ fn scrolling_and_opening() {
     assert!(WHEELS.load(Ordering::SeqCst) > 0);
     let at = cursor().unwrap();
     assert_eq!((at.x, at.y), (700, 600), "the pointer goes back");
+    let mut area = windows_sys::Win32::Foundation::RECT::default();
+    // SAFETY: reads the fixture button's place and points at it.
+    unsafe {
+        GetWindowRect(ui.button, &mut area);
+        SetCursorPos(area.left + 20, area.top + 10);
+    }
+    let apartment = Apartment::open().unwrap();
+    let named = flow::test_pointed(apartment.client().unwrap());
+    assert_eq!(named.as_deref(), Ok("Nosedive test button"));
+    // SAFETY: parks the pointer away from the form again.
+    unsafe { SetCursorPos(700, 600) };
     drop(ui);
+    // A disposable folder on the test account's desktop.
+    let icon = std::path::Path::new(&std::env::var("USERPROFILE").unwrap())
+        .join("Desktop/Nosedive deneme klasörü");
+    std::fs::create_dir_all(&icon).unwrap();
+    let found = flow::test_icons();
+    std::fs::remove_dir(&icon).unwrap();
+    let found = found.unwrap();
+    assert!(
+        found
+            .iter()
+            .any(|(name, id)| name == "Nosedive deneme klasörü" && id.contains("Desktop")),
+        "{found:?}"
+    );
     flow::test_launch();
 }
 

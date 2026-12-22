@@ -65,6 +65,9 @@ impl Worker<'_> {
             links,
         })
     }
+    pub(super) fn address(&self) -> Result<String> {
+        Ok(self.page()?.url)
+    }
     /// Wait until the page stops changing. Reading never needs the focus.
     fn loaded(&self, turn: u64, previous: &str) -> Result<Page> {
         let start = Instant::now();
@@ -89,7 +92,7 @@ impl Worker<'_> {
         }
     }
     /// While the person uses this browser window, wait. Their input goes first.
-    fn yield_to_person(&self, turn: u64) -> Result<()> {
+    pub(super) fn yield_to_person(&self, turn: u64) -> Result<()> {
         let place = self.here()?;
         let mut stamp = input_stamp()?;
         let mut quiet = Instant::now();
@@ -115,13 +118,19 @@ impl Worker<'_> {
     }
 
     pub(super) fn research(&mut self, turn: u64, topic: &str) -> Result<Value> {
-        let intent = Intent::Research(topic.to_owned());
         let what = json!({"action":"research","label":topic});
+        self.look_up(turn, topic, what.clone())?;
+        Ok(what)
+    }
+    /// Reads the web about one topic and returns the pages it opened. Without a model the
+    /// search results stay open for the person and the list is empty.
+    pub(super) fn look_up(&mut self, turn: u64, topic: &str, what: Value) -> Result<Vec<String>> {
+        let intent = Intent::Research(topic.to_owned());
         self.consent(
             turn,
             self.policy.gate(&intent, Risk::Low, ""),
             Risk::Low,
-            what.clone(),
+            what,
         )?;
         // SAFETY: only compared later.
         let before = unsafe { GetForegroundWindow() };
@@ -133,12 +142,12 @@ impl Worker<'_> {
         }
         let Some(model) = self.model.clone() else {
             // Without a model the results are open and the person reads them.
-            return Ok(what);
+            return Ok(Vec::new());
         };
         self.session.reading(true)?;
         let result = self.read_on(turn, topic, &model);
         self.session.reading(false)?;
-        let (text, sources) = result?;
+        let (text, sources, visited) = result?;
         (self.progress)(json!({"state":"answer","text":text,"sources":sources}))?;
         self.answer = Some((topic.to_owned(), text, sources));
         if self.policy.notes {
@@ -151,10 +160,16 @@ impl Worker<'_> {
             }
             (self.progress)(event)?;
         }
-        Ok(what)
+        Ok(visited)
     }
 
-    fn read_on(&self, turn: u64, topic: &str, model: &str) -> Result<(String, Vec<Value>)> {
+    #[allow(clippy::type_complexity)]
+    fn read_on(
+        &self,
+        turn: u64,
+        topic: &str,
+        model: &str,
+    ) -> Result<(String, Vec<Value>, Vec<String>)> {
         let start = Instant::now();
         let mut page = self.loaded(turn, "")?;
         let search = page.url.clone();
@@ -162,6 +177,7 @@ impl Worker<'_> {
         let mut notes: Vec<String> = Vec::new();
         let mut opened: Vec<String> = Vec::new();
         let mut sources: Vec<Value> = Vec::new();
+        let mut visited: Vec<String> = Vec::new();
         let mut mistakes = 0;
         for step in 1..=STEPS {
             self.session.current(turn)?;
@@ -169,6 +185,9 @@ impl Worker<'_> {
             (self.progress)(
                 json!({"state":"reading","step":step,"limit":STEPS,"title":page.title}),
             )?;
+            if !page.url.is_empty() && !visited.contains(&page.url) {
+                visited.push(page.url.clone());
+            }
             let text: String = page.text.chars().skip(part * PART).take(PART).collect();
             let more = page.text.chars().count() > (part + 1) * PART;
             let links: Vec<_> = page
@@ -200,7 +219,7 @@ impl Worker<'_> {
                 }
             }
             match next {
-                Reading::Finish(text) => return Ok((text, sources)),
+                Reading::Finish(text) => return Ok((text, sources, visited)),
                 Reading::More if more => part += 1,
                 Reading::More => {}
                 Reading::Open(i) => {
@@ -242,4 +261,11 @@ pub(super) fn test_follow(worker: &Worker<'_>, turn: u64) {
     worker.go_back(turn).unwrap();
     let again = worker.loaded(turn, &next.text).unwrap();
     assert!(again.text.contains("Paneller 22 derece"), "{}", again.text);
+    // A tab with another page stays open, the visited one closes.
+    worker
+        .close_visited(turn, &["https://ornek.test/".into()])
+        .unwrap();
+    assert_eq!(worker.address().unwrap(), again.url);
+    let _ = worker.close_visited(turn, std::slice::from_ref(&again.url));
+    assert!(worker.address().is_err());
 }
