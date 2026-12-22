@@ -103,7 +103,7 @@ fn fixture_at(x: i32) -> Fixture {
         let mut msg = MSG::default();
         let start = Instant::now();
         while done.try_recv() == Err(mpsc::TryRecvError::Empty)
-            && start.elapsed() < Duration::from_secs(20)
+            && start.elapsed() < Duration::from_secs(60)
         {
             while PeekMessageW(&mut msg, null_mut(), 0, 0, PM_REMOVE) != 0 {
                 TranslateMessage(&msg);
@@ -436,6 +436,15 @@ fn live(ui: &Fixture, policy: &Value, sentences: &[&str]) -> Vec<Value> {
     if !policy.everywhere {
         worker.attach(place).unwrap();
     }
+    flow::test_script(
+        &worker,
+        vec![
+            json!({"do":"press","id":99,"text":""}),
+            json!({"do":"open","id":0,"text":""}),
+            json!({"do":"type","id":0,"text":"Kendi metnim"}),
+            json!({"do":"finish","id":0,"text":"Bitti"}),
+        ],
+    );
     for sentence in sentences {
         session.say(sentence, false, true).unwrap();
         flow::test_turn(&mut worker);
@@ -510,8 +519,35 @@ fn live_session() {
         SetWindowTextW(ui.owner, w!("Nosedive test"));
     }
     CLICKS.store(0, Ordering::SeqCst);
+    // A task plans several steps. Text the user did not say asks first.
+    let log = live(&ui, &rules("now"), &["görev: düğmeye bas ve selam yaz"]);
+    let count = |state: &str| log.iter().filter(|e| e["state"] == state).count();
+    assert_eq!(last(&log), ("done", ""), "{log:?}");
+    assert_eq!((count("task"), count("pending")), (4, 1), "{log:?}");
+    assert!(
+        log.iter()
+            .any(|e| e["risk"] == "high" && e["action"] == "type")
+    );
+    assert!(
+        log.iter()
+            .any(|e| e["state"] == "reply" && e["text"] == "Bitti")
+    );
+    thread::sleep(Duration::from_millis(150));
+    assert!(
+        edit_value(&ui).contains("Kendi metnim"),
+        "{}",
+        edit_value(&ui)
+    );
+    let log = live(&ui, &rules("now"), &["Nosedive test button nerede"]);
+    assert_eq!(last(&log), ("done", ""), "{log:?}");
+    assert_eq!(CLICKS.load(Ordering::SeqCst), 0, "showing must not press");
+
+    CLICKS.store(0, Ordering::SeqCst);
     let mut whole = rules("now");
     whole["everywhere"] = json!(true);
+    // The form is a tool window, which whole computer mode rightly skips.
+    // SAFETY: changes only the fixture's own style.
+    unsafe { SetWindowLongPtrW(ui.owner, GWL_EXSTYLE, WS_EX_TOPMOST as isize) };
     let log = live(&ui, &whole, &["Nosedive test button'a bas"]);
     assert_eq!(
         (log[0]["state"].as_str(), last(&log)),

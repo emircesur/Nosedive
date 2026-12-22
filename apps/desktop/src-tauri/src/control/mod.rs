@@ -207,6 +207,10 @@ pub fn session_start(
                 old.stop();
             }
         }
+        if let Some(model) = setup.model.clone() {
+            // A failure shows up with the first sentence that needs the model.
+            std::thread::spawn(move || crate::ollama::warm(&model));
+        }
         let place = controller.place.clone();
         let slot = controller.session.clone();
         let started = std::thread::Builder::new()

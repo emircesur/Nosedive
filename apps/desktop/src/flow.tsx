@@ -39,6 +39,7 @@ type Event = {
     | "reading"
     | "yielding"
     | "routine"
+    | "task"
     | "answer"
     | "stopped";
   app?: string;
@@ -70,6 +71,8 @@ const deed: Record<string, [string, string]> = {
   switch: ["Pencereye geç", "Switch to"],
   research: ["Araştır", "Research"],
   routine: ["Kayıtlı komut bitti", "Saved command finished"],
+  task: ["Görev bitti", "Task finished"],
+  show: ["Gösterildi", "Shown"],
   explain: ["Ne işe yaradığına bak", "Look up"],
   note: ["Notlara kaydedildi", "Saved to Documents\\Nosedive"],
   next_tab: ["Sonraki sekme", "Next tab"],
@@ -126,6 +129,22 @@ const reasons: Record<string, [string, string]> = {
     "Name the action too when it deletes or pays.",
   ],
   noundo: ["Bu işlem geri alınamıyor.", "This action cannot be undone."],
+  nomodel: [
+    "Görevler için Ayarlar → Ollama bölümünden yerel bir model seç.",
+    "Tasks need a local model. Choose one in Settings → Ollama.",
+  ],
+  stuck: [
+    "Aynı adımda takıldım. Nasıl yapacağımı söylersen devam edeyim.",
+    "I got stuck on one step. Tell me how and I will try again.",
+  ],
+  tasklimit: [
+    "Görev çok uzun sürdü, burada durdum. Kalanını ayrıca söyle.",
+    "The task took too long, so I stopped here. Ask for the rest separately.",
+  ],
+  noanswerback: [
+    "Yanıt gelmeyince görevi bıraktım.",
+    "I ended the task because there was no answer.",
+  ],
   pointat: [
     "Fareyi sorduğun düğmenin üstünde tutup tekrar sor.",
     "Hold the pointer over the button and ask again.",
@@ -622,30 +641,32 @@ export function Flow({
               : tr
                 ? "Birazdan yapacak"
                 : "About to act"
-          : now?.state === "reading"
-            ? (tr ? "Araştırıyor · " : "Researching · ") +
-              now.step +
-              "/" +
-              now.limit
-            : now?.state === "yielding"
-              ? tr
-                ? "Sen kullanıyorsun, bekliyorum"
-                : "You are using it, waiting"
-              : now?.state === "thinking" || busy
+          : now?.state === "task"
+            ? (tr ? "Üzerinde çalışıyorum · " : "Working on it · ") + now.step
+            : now?.state === "reading"
+              ? (tr ? "Araştırıyor · " : "Researching · ") +
+                now.step +
+                "/" +
+                now.limit
+              : now?.state === "yielding"
                 ? tr
-                  ? "Anlamaya çalışıyorum"
-                  : "Working it out"
-                : listening
-                  ? wake.on
-                    ? tr
-                      ? "“Hey Nose” de"
-                      : "Say “Hey Nose”"
+                  ? "Sen kullanıyorsun, bekliyorum"
+                  : "You are using it, waiting"
+                : now?.state === "thinking" || busy
+                  ? tr
+                    ? "Anlamaya çalışıyorum"
+                    : "Working it out"
+                  : listening
+                    ? wake.on
+                      ? tr
+                        ? "“Hey Nose” de"
+                        : "Say “Hey Nose”"
+                      : tr
+                        ? "Dinliyorum"
+                        : "Listening"
                     : tr
-                      ? "Dinliyorum"
-                      : "Listening"
-                  : tr
-                    ? "Yazarak kullan"
-                    : "Type a command";
+                      ? "Yazarak kullan"
+                      : "Type a command";
   const face =
     stage === "picking"
       ? "picking"
@@ -884,6 +905,7 @@ export function Flow({
               "Elif yaz",
               "Araştır: güneş paneli",
               "Bu tuş ne işe yarıyor?",
+              "Görev: yazıyı kalın yap ve kaydet",
             ]
           : [
               "Scroll down",
@@ -891,6 +913,7 @@ export function Flow({
               "Type Elif",
               "Research solar panels",
               "What does this button do?",
+              "Task: make the text bold and save",
             ]
         ).map((s) => (
           <span key={s}>“{s}”</span>
@@ -1020,6 +1043,15 @@ export function Flow({
       {now?.state === "routine" && (
         <p className="flowReading">
           {now.title} · {now.step}/{now.limit}
+        </p>
+      )}
+      {now?.state === "task" && (
+        <p className="flowReading">
+          {now.title}
+          <br />
+          {tr
+            ? "Araya girip düzeltebilirsin."
+            : "You can talk to change course."}
         </p>
       )}
       {now?.state === "reading" && <p className="flowReading">{now.title}</p>}

@@ -100,6 +100,10 @@ pub enum Intent {
     Open(String),
     Switch(String),
     Research(String),
+    /// Several steps towards one goal, planned by the local model.
+    Task(String),
+    /// Rings a control on screen without using it.
+    Show(String),
     /// Opens an icon on the desktop.
     Desktop(String),
     /// Looks up what a named feature, or the control under the pointer, does.
@@ -441,6 +445,21 @@ fn phrase(original: &str, words: &str) -> Option<Intent> {
     if raw.len() < 2 {
         return None;
     }
+    // "görev: masaüstünü düzenle" or "do this: ..." skips the guess whether it is a task.
+    for start in ["görev:", "şunu yap:", "task:", "do this:"] {
+        if original.to_lowercase().starts_with(start) {
+            let rest = original.split_once(':')?.1;
+            return free(rest).map(Intent::Task);
+        }
+    }
+    // "Kaydet nerede", "Kaydet'i göster", "where is Save", "show me Save"
+    if ["nerede", "nerde", "göster"].contains(&last.as_str()) {
+        return named(without_last(original, 1)).map(Intent::Show);
+    }
+    if words.starts_with("where is ") || words.starts_with("show me ") {
+        let rest = without_first(original, 2);
+        return named(rest.strip_prefix("the ").unwrap_or(rest)).map(Intent::Show);
+    }
     // "araştır: güneş panelleri", "güneş panellerini araştır", "research solar panels"
     if ["araştir", "research"].contains(&first.as_str()) {
         return free(without_first(original, 1).trim_start_matches(['-', ':']))
@@ -765,7 +784,8 @@ pub fn risk(intent: &Intent, label: &str, app: &str, around: &str) -> Risk {
     let enter = *intent == Intent::Key(Key::Enter);
     match intent {
         Intent::Stop | Intent::Cancel | Intent::Scroll(_) | Intent::Switch(_) => Risk::Low,
-        Intent::TakeBack | Intent::Note => Risk::Low,
+        // A task only plans. Each of its steps is rated on its own.
+        Intent::TakeBack | Intent::Note | Intent::Task(_) | Intent::Show(_) => Risk::Low,
         // Research only follows links and reads.
         Intent::Research(_) | Intent::Explain { .. } => Risk::Low,
         Intent::Key(k) if k.harmless() && (browser(app) || !k.for_tabs()) => Risk::Low,
@@ -843,7 +863,7 @@ pub const MAX_ROUTINES: usize = 20;
 /// Position 0 is the name, then come the steps. Only commands that work without a model
 /// are accepted, so a routine does the same thing every time.
 pub fn problems(name: &str, steps: &[String]) -> Vec<usize> {
-    let simple = |i: &Intent| matches!(i, Intent::Stop | Intent::Cancel);
+    let simple = |i: &Intent| matches!(i, Intent::Stop | Intent::Cancel | Intent::Task(_));
     let taken = interpret(name).is_some_and(|i| {
         simple(&i)
             || matches!(
@@ -1099,10 +1119,62 @@ pub fn choice(raw: &Value, heard: &str, controls: &[Value]) -> Result<Choice> {
             },
             None,
         ),
+        // The goal is always the person's own sentence, never the model's version of it.
+        "task" => Choice::Act(Intent::Task(heard.to_owned()), None),
         "scroll_down" => Choice::Act(Intent::Scroll(3), None),
         "scroll_up" => Choice::Act(Intent::Scroll(-3), None),
         "undo" => Choice::Act(Intent::TakeBack, None),
         name => Choice::Act(Intent::Key(Key::named(name).ok_or("invalid")?), None),
+    })
+}
+
+/// One planned step of a task.
+#[derive(Debug, PartialEq)]
+pub enum Move {
+    /// The action, its control and whether the model wrote the text itself.
+    Act(Intent, Option<usize>, bool),
+    Wait,
+    Ask(String),
+    Finish(String),
+}
+pub fn step(raw: &Value, said: &str, controls: &[Value]) -> Result<Move> {
+    let text = raw["text"].as_str().ok_or("invalid")?.trim();
+    let short = || text.chars().take(900).collect::<String>();
+    let usable = !text.is_empty() && text.len() <= 100 && validate(text).is_ok();
+    Ok(match raw["do"].as_str().ok_or("invalid")? {
+        "finish" => Move::Finish(short()),
+        "ask" if !text.is_empty() => Move::Ask(short()),
+        "wait" => Move::Wait,
+        "switch" if usable => Move::Act(Intent::Switch(text.to_owned()), None, false),
+        // Unlike a single command, a task may open what its goal needs.
+        "open" if usable => Move::Act(Intent::Open(text.to_owned()), None, false),
+        "type" => {
+            if text.is_empty() || text.len() > MAX_TEXT || validate(text).is_err() {
+                return Err("invalid");
+            }
+            let id = raw["id"].as_u64().ok_or("invalid")? as usize;
+            let i = match id {
+                0 => None,
+                _ => Some(id - 1).filter(|&i| i < controls.len() && controls[i]["kind"] == "edit"),
+            };
+            if id != 0 && i.is_none() {
+                return Err("invalid");
+            }
+            let own = !plain(said).contains(&plain(text));
+            let intent = Intent::Type {
+                text: text.to_owned(),
+                field: None,
+            };
+            Move::Act(intent, i, own)
+        }
+        "press" | "scroll_down" | "scroll_up" | "undo" | "next_tab" | "previous_tab"
+        | "new_tab" | "close_tab" | "back" | "forward" | "reload" | "top" | "bottom" | "enter"
+        | "redo" => match choice(raw, said, controls)? {
+            Choice::Act(Intent::TakeBack, _) => Move::Act(Intent::Key(Key::Undo), None, false),
+            Choice::Act(intent, i) => Move::Act(intent, i, false),
+            Choice::Say(_) => return Err("invalid"),
+        },
+        _ => return Err("invalid"),
     })
 }
 
@@ -1525,6 +1597,62 @@ mod tests {
         ] {
             assert!(ask(bad.clone()).is_err(), "{bad}");
         }
+    }
+    #[test]
+    fn planned_steps_stay_within_the_window_and_the_rules() {
+        let c = [
+            json!({"kind":"edit","label":"Ad"}),
+            json!({"kind":"button","label":"Kaydet"}),
+        ];
+        let plan = |v: Value| step(&v, "adımı Elif yap ve kaydet", &c);
+        let typed = |own| {
+            let text = if own { "Merhaba" } else { "Elif" };
+            let intent = Intent::Type {
+                text: text.into(),
+                field: None,
+            };
+            Ok(Move::Act(intent, Some(0), own))
+        };
+        assert_eq!(
+            plan(json!({"do":"type","id":1,"text":"Elif"})),
+            typed(false)
+        );
+        // Text the model made up is marked, so it can be asked about.
+        assert_eq!(
+            plan(json!({"do":"type","id":1,"text":"Merhaba"})),
+            typed(true)
+        );
+        assert_eq!(
+            plan(json!({"do":"press","id":2,"text":""})),
+            Ok(Move::Act(press("Kaydet").unwrap(), Some(1), false))
+        );
+        assert_eq!(
+            plan(json!({"do":"finish","id":0,"text":"Bitti"})),
+            Ok(Move::Finish("Bitti".into()))
+        );
+        for bad in [
+            json!({"do":"type","id":2,"text":"Elif"}),
+            json!({"do":"type","id":9,"text":"Elif"}),
+            json!({"do":"type","id":1,"text":"a\nb"}),
+            json!({"do":"press","id":3,"text":""}),
+            json!({"do":"open","id":0,"text":""}),
+            json!({"do":"task","id":0,"text":"x"}),
+            json!({"do":"approve","id":0,"text":"x"}),
+        ] {
+            assert!(plan(bad.clone()).is_err(), "{bad}");
+        }
+        assert_eq!(
+            interpret("Görev: masaüstünü düzenle"),
+            Some(Intent::Task("masaüstünü düzenle".into()))
+        );
+        assert_eq!(
+            interpret("Kaydet nerede?"),
+            Some(Intent::Show("Kaydet".into()))
+        );
+        assert_eq!(
+            interpret("show me the Export button"),
+            Some(Intent::Show("Export button".into()))
+        );
     }
     #[test]
     fn reading_stays_on_listed_links() {

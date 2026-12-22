@@ -62,6 +62,8 @@ Then talk or type. One sentence is one action. The desktop itself and password m
 | "save to notes" | Writes the last answer to a text file in `Documents\Nosedive` |
 | "run morning routine" | Runs a [saved command](#saved-commands) |
 | "allow" | Answers the question on screen |
+| "task: make the title bold and save" | Works through [several steps](#tasks) |
+| "where is Export?" | Rings the button without pressing it |
 | "what does this button do?" | Looks up the button under your pointer, closes the tab and tells you. Or name it: "what does the razor tool do?" |
 | "cancel" | Drops the waiting action and keeps listening |
 | "stop" | Ends everything, including the microphone |
@@ -86,6 +88,16 @@ Click **Allow once** or say "allow". For deleting and paying, name the action to
 ### Your mouse and keyboard
 
 By default, moving the mouse or pressing a key drops an action that is counting down. With **Work together** on, your input only delays it: Nosedive waits for a short pause, acts, and returns to your window. Double Escape and "stop" always end everything. Windows may hide key presses from Nosedive while a program running as administrator is in front.
+
+### Tasks
+
+Say what you want done instead of each step: "make the title bold and save the file". With a local Ollama model, Nosedive looks at the window, does one step, looks again and goes on, for up to 30 steps or 15 minutes. Start with "task:" to skip the guess whether one step is enough.
+
+Keep talking while it works. "No, the other one", "undo that" or "also add a date" changes the plan without starting over. It may ask you a question. "Cancel" ends the task and moving the mouse during a countdown takes over.
+
+Every step follows your approval settings. Text the model wrote by itself is treated like sending and asks by default. Deleting and paying always ask.
+
+It works with the names that apps give their controls, not with pictures of the screen. Games, drawing areas and some editors have no such names, so tasks do not work there. Speed and quality depend on your model. Small ones lose track of long tasks.
 
 ### Ask about a button
 

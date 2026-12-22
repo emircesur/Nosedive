@@ -4,7 +4,7 @@ use super::*;
 use crate::control::{
     notes,
     session::{Countdown, Hands, Session},
-    spoken::{self, Choice, Gate, Intent, Key, Policy, Reverse, Risk, Routine},
+    spoken::{self, Choice, Gate, Intent, Key, Move, Policy, Reverse, Risk, Routine},
 };
 use std::{path::PathBuf, sync::Mutex};
 use windows::{
@@ -242,7 +242,7 @@ fn nearby(client: &IUIAutomation2, element: &IUIAutomationElement) -> Result<Str
 fn describe(items: &[Item]) -> Vec<Value> {
     items
         .iter()
-        .take(60)
+        .take(80)
         .enumerate()
         .map(|(i, item)| json!({"id":i+1,"kind":item.kind,"label":item.label}))
         .collect()
@@ -486,7 +486,8 @@ fn frontmost() -> Result<Place> {
     // SAFETY: only described. `Place` refuses Nosedive, the desktop and protected apps.
     let front = unsafe { GetForegroundWindow() };
     match Place::of(front) {
-        Err("self") => windows_in_order()
+        // Between two windows, Windows may report none at all for a moment.
+        Err("self" | "changed") => windows_in_order()
             .into_iter()
             // SAFETY: the handle was just listed.
             .filter(|&hwnd| unsafe { IsIconic(hwnd) } == 0)
@@ -641,6 +642,11 @@ pub(super) struct Worker<'a> {
     done: Option<Done>,
     /// Why there is no window right now.
     blocked: &'static str,
+    /// The model wrote the text of this step, so it is treated like sending something.
+    composed: bool,
+    /// Planned steps for tests, in place of the model.
+    #[cfg(test)]
+    script: std::cell::RefCell<std::collections::VecDeque<Value>>,
 }
 /// What the last action was, for "undo".
 struct Done {
@@ -885,7 +891,11 @@ impl Worker<'_> {
             text: text.to_owned(),
             field: None,
         };
-        let (gate, risk) = self.rate(&intent, &item.label);
+        let (mut gate, mut risk) = self.rate(&intent, &item.label);
+        if self.composed && risk == Risk::Medium {
+            risk = Risk::High;
+            gate = self.policy.gate(&intent, risk, &place.app);
+        }
         let what = json!({"action":"type","label":item.label,"text":text,"app":place.app});
         self.consent(turn, gate, risk, what.clone())?;
         unchanged(place, &item)?;
@@ -1078,6 +1088,8 @@ impl Worker<'_> {
                 self.icon(turn, &name)
             }
             Intent::Desktop(name) => self.icon(turn, &name),
+            Intent::Task(goal) => self.task(turn, &goal),
+            Intent::Show(name) => self.show(turn, &name),
             Intent::Explain { name, english } => self.explain(turn, name, english),
             Intent::Press(name) => self.pressing(turn, &name, chosen),
             Intent::Type { text, field } => self.typing(turn, &text, field.as_deref(), chosen),
@@ -1172,7 +1184,7 @@ impl Worker<'_> {
         let before = self.place.clone();
         let what = self.act(turn, intent.clone(), chosen)?;
         self.done = match intent {
-            Intent::TakeBack | Intent::Note => None,
+            Intent::TakeBack | Intent::Note | Intent::Task(_) | Intent::Show(_) => None,
             intent => Some(Done {
                 intent,
                 kind: what["kind"].as_str().unwrap_or("").to_owned(),
@@ -1204,6 +1216,162 @@ impl Worker<'_> {
         let folder = self.folder.as_ref().ok_or("note")?;
         let name = notes::save(folder, &today(), topic, text, sources)?;
         Ok(json!({"action":"note","label":name}))
+    }
+
+    /// Rings the control for a few seconds. Nothing is pressed.
+    fn show(&self, turn: u64, name: &str) -> Result<Value> {
+        let items = controls(&self.client, self.here()?, 600)?;
+        let i = spoken::matching(name, items.iter().map(|i| i.label.as_str()))?;
+        self.mark(&items[i]);
+        let shown = self.pause(turn, 4000);
+        crate::indicator::set(false);
+        shown?;
+        Ok(json!({"action":"show","label":items[i].label}))
+    }
+    /// Look, choose one step, do it with its own consent, look again. The person can keep
+    /// talking to change course.
+    fn task(&mut self, turn: u64, goal: &str) -> Result<Value> {
+        self.session.working(true)?;
+        let result = self.work(turn, goal);
+        self.composed = false;
+        crate::indicator::set(false);
+        self.session.working(false)?;
+        result?;
+        Ok(json!({"action":"task","label":goal}))
+    }
+    fn plan(&self, turn: u64, data: Value) -> Result<Value> {
+        #[cfg(test)]
+        if let Some(step) = self.script.borrow_mut().pop_front() {
+            return Ok(step);
+        }
+        let model = self.model.as_ref().ok_or("nomodel")?;
+        crate::ollama::plan_step(model, data, &|| self.session.current(turn))
+    }
+    fn work(&mut self, turn: u64, goal: &str) -> Result<()> {
+        const LIMIT: usize = 30;
+        let start = Instant::now();
+        let mut said: Vec<String> = Vec::new();
+        let mut done: Vec<String> = Vec::new();
+        let mut last = String::from("nothing yet");
+        let mut repeats = 0;
+        let mut mistakes = 0;
+        for step in 1..=LIMIT {
+            self.session.current(turn)?;
+            if start.elapsed() > Duration::from_secs(15 * 60) {
+                return Err("tasklimit");
+            }
+            for words in self.session.advice()? {
+                // A clear command during a task is done right away, then the plan goes on.
+                if let Some(intent) = spoken::interpret(&words)
+                    && !matches!(intent, Intent::Task(_) | Intent::Research(_))
+                {
+                    self.composed = false;
+                    last = match self.perform(turn, intent, None) {
+                        Ok(mut what) => {
+                            what["state"] = json!("done");
+                            (self.progress)(what)?;
+                            format!("the user had this done: {words}")
+                        }
+                        Err(reason @ ("stopped" | "cancelled")) => return Err(reason),
+                        Err(reason) => format!("{words}: {reason}"),
+                    };
+                }
+                said.push(words);
+                let old = said.len().saturating_sub(8);
+                said.drain(..old);
+            }
+            (self.progress)(json!({"state":"task","title":goal,"step":step,"limit":LIMIT}))?;
+            self.follow()?;
+            let (app, name, mut items) = match self.here() {
+                Ok(place) => (
+                    place.app.clone(),
+                    title(place.window()),
+                    controls(&self.client, place, 80).unwrap_or_default(),
+                ),
+                Err(_) => Default::default(),
+            };
+            let scene = describe(&items);
+            let data = json!({"goal":goal,"what_user_said_since":said,"steps_done":done,"last_result":last,"app":app,"window":name,"controls":scene,"steps_left":LIMIT-step});
+            let words = format!("{goal} {}", said.join(" "));
+            let next = match self
+                .plan(turn, data)
+                .and_then(|raw| spoken::step(&raw, &words, &scene))
+            {
+                Ok(next) => next,
+                Err(reason @ ("invalid" | "notfound" | "unknown" | "incomplete"))
+                    if mistakes < 3 =>
+                {
+                    mistakes += 1;
+                    last = format!("that answer was not a valid step: {reason}");
+                    continue;
+                }
+                Err(reason) => return Err(reason),
+            };
+            let (intent, chosen, own) = match next {
+                Move::Finish(text) => {
+                    if !text.is_empty() {
+                        (self.progress)(json!({"state":"reply","text":text}))?;
+                    }
+                    return Ok(());
+                }
+                Move::Ask(text) => {
+                    (self.progress)(json!({"state":"reply","text":text}))?;
+                    let answer = self.wait_for_advice(turn)?;
+                    last = format!("you asked: {text}. The user answered: {answer}");
+                    said.push(answer);
+                    continue;
+                }
+                Move::Wait => {
+                    self.pause(turn, 1500)?;
+                    last = "waited".into();
+                    continue;
+                }
+                Move::Act(intent, i, own) => (intent, i.map(|i| items.swap_remove(i)), own),
+            };
+            self.composed = own;
+            let label = chosen.as_ref().map_or(String::new(), |c| c.label.clone());
+            let what = format!("{intent:?} {label}");
+            // The same step again and again means the plan does not work.
+            repeats = if done.last() == Some(&what) {
+                repeats + 1
+            } else {
+                0
+            };
+            if repeats >= 3 {
+                return Err("stuck");
+            }
+            match self.perform_here(turn, intent, chosen) {
+                Ok(mut event) => {
+                    event["state"] = json!("done");
+                    (self.progress)(event)?;
+                    last = "done".into();
+                    done.push(what);
+                }
+                // Moving the mouse during a countdown hands control back completely.
+                Err(reason @ ("stopped" | "cancelled" | "takeover" | "expired")) => {
+                    return Err(reason);
+                }
+                Err("steered") => last = "the user spoke before this step ran".into(),
+                Err(reason) => {
+                    last = format!("{what} failed: {reason}");
+                    done.push(what);
+                }
+            }
+            self.pause(turn, 350)?;
+        }
+        Err("tasklimit")
+    }
+    fn wait_for_advice(&self, turn: u64) -> Result<String> {
+        let start = Instant::now();
+        while start.elapsed() < Duration::from_secs(90) {
+            self.session.current(turn)?;
+            let words = self.session.advice()?;
+            if !words.is_empty() {
+                return Ok(words.join(" "));
+            }
+            thread::sleep(Duration::from_millis(50));
+        }
+        Err("noanswerback")
     }
 
     /// Steps run in order, each with the consent it needs on its own. The first problem
@@ -1345,6 +1513,9 @@ pub(in crate::control) fn converse(
         answer: None,
         done: None,
         blocked: "closed",
+        composed: false,
+        #[cfg(test)]
+        script: std::cell::RefCell::default(),
     };
     match place {
         Some(place) => worker.attach(place)?,
@@ -1399,6 +1570,9 @@ pub(super) fn test_worker<'a>(
         answer: None,
         done: None,
         blocked: "closed",
+        composed: false,
+        #[cfg(test)]
+        script: std::cell::RefCell::default(),
     }
 }
 #[cfg(test)]
@@ -1508,4 +1682,9 @@ pub(super) fn test_pointed(client: IUIAutomation2) -> Result<String> {
 #[cfg(test)]
 pub(super) fn test_icons() -> Result<Vec<(String, String)>> {
     icons()
+}
+/// The planner's answers for `live` in the native tests.
+#[cfg(test)]
+pub(super) fn test_script(worker: &Worker<'_>, steps: Vec<Value>) {
+    worker.script.replace(steps.into());
 }

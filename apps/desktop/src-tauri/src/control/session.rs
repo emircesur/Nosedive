@@ -24,6 +24,11 @@ struct State {
     approved: bool,
     dropped: bool,
     reading: bool,
+    /// A task is running. New sentences steer it instead of replacing it.
+    working: bool,
+    advice: Vec<String>,
+    /// Set by advice, so a waiting step is planned again.
+    replan: bool,
 }
 /// The announced action. A critical one has to be named by a spoken or typed approval.
 struct Offer {
@@ -162,6 +167,12 @@ impl Session {
                     s.heard = None;
                     s.turn += 1;
                 }
+                None if s.working => {
+                    if s.advice.len() < 8 {
+                        s.advice.push(text.to_owned());
+                    }
+                    s.replan = true;
+                }
                 // Background talk must not end a long read.
                 None if s.reading => return Err("reading"),
                 None => {
@@ -194,6 +205,21 @@ impl Session {
             s.approved = true;
             Ok(())
         })?
+    }
+    /// Starting or ending a task forgets advice for the previous one.
+    pub fn working(&self, on: bool) -> Result<()> {
+        self.with(|s| {
+            s.working = on;
+            s.replan = false;
+            s.advice.clear();
+        })
+    }
+    /// What was said since the last step.
+    pub fn advice(&self) -> Result<Vec<String>> {
+        self.with(|s| {
+            s.replan = false;
+            std::mem::take(&mut s.advice)
+        })
     }
     pub fn reading(&self, on: bool) -> Result<()> {
         self.with(|s| s.reading = on)
@@ -247,9 +273,14 @@ impl Session {
         if let Err(reason) = self.current(turn) {
             return Some(Err(reason));
         }
-        let Ok((dropped, approved, held)) = self.with(|s| (s.dropped, s.approved, s.held)) else {
+        let Ok((dropped, approved, held, replan)) =
+            self.with(|s| (s.dropped, s.approved, s.held, s.replan))
+        else {
             return Some(Err("busy"));
         };
+        if replan {
+            return Some(Err("steered"));
+        }
         if dropped {
             return Some(Err("cancelled"));
         }
@@ -377,6 +408,26 @@ mod tests {
         assert_eq!(speak(&s, "bugün hava güzel"), Err("reading"));
         speak(&s, "onaylıyorum").unwrap();
         assert_eq!(allowed(&s, turn), Some(Ok(())));
+    }
+    #[test]
+    fn talking_steers_a_running_task() {
+        let t = Instant::now();
+        let s = Session::default();
+        let turn = heard(&s, "dosyaları düzenle");
+        s.working(true).unwrap();
+        s.offer(turn, "Yeni klasör", false).unwrap();
+        let mut c = Countdown::new(TWO, t);
+        assert_eq!(s.poll(turn, &mut c, t), None);
+        speak(&s, "hayır onu değil").unwrap();
+        // The waiting step is dropped, the task goes on.
+        assert_eq!(s.poll(turn, &mut c, t), Some(Err("steered")));
+        assert_eq!(s.current(turn), Ok(()));
+        assert_eq!(s.advice().unwrap(), ["hayır onu değil"]);
+        s.offer(turn, "Sil", true).unwrap();
+        assert_eq!(speak(&s, "izin ver"), Err("sayname"));
+        assert_eq!(s.poll(turn, &mut Countdown::new(Gate::Ask, t), t), None);
+        speak(&s, "vazgeç").unwrap();
+        assert_eq!(s.current(turn), Err("cancelled"));
     }
     #[test]
     fn newer_words_win() {

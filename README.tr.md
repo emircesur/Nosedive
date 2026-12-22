@@ -39,6 +39,8 @@ bas Başlat > doğrula Continue | yaz Elif > bas Kaydet > doğrula Continue
 
 **Canlı** bölümünü aç, bütün bilgisayarda ya da tek pencerede başlat, sonra konuş ya da yaz: "aşağı in", "Ara'ya bas", "Elif yaz", "araştır: güneş paneli". Kaydırma hemen olur. Basma ve yazma iki saniye bekler, o sırada "dur" diyebilirsin. Gönderme önce sorar. Bunları genel olarak veya uygulama başına değiştirebilirsin. **Silme ve ödeme her zaman sorar.**
 
+"Başlığı kalın yap ve kaydet" gibi bütün bir işi de verebilirsin. O çalışırken konuşarak düzeltirsin. Bunun için yerel bir Ollama modeli gerekir.
+
 Onayı tıklayarak ya da sesle ver. Hiç dokunmadan başlamak için "Hey Nose" de, kayıtlı adımları tek cümleyle çalıştır, son işlemi "geri al" ile topla, araştırma yanıtlarını not olarak sakla.
 
 Fareyi oynattığında Nosedive bekleyen işlemi bırakır. Yan yana çalışmak istersen **Birlikte çalış** seçeneğini aç. [Bütün komutlar ve ayarlar](docs/windows-control.md#live-mode).
