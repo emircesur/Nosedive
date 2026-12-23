@@ -2,5 +2,5 @@
 [env]
 GGML_NATIVE = "OFF"
 # On Windows the cmake crate drops the optimization flags of C code. The Microsoft compiler
-# reads this variable itself, other compilers ignore it. Without it, speech is ten times slower.
+# reads this variable itself, other compilers ignore it. Without it, speech took 20 seconds instead of 2.
 CL = "/O2 /Ob2 /DNDEBUG"

@@ -279,7 +279,13 @@ mod engine {
                     text.push_str(&part);
                 }
             }
-            Ok(text.trim().to_owned())
+            // Noise often becomes "..." or a note sign.
+            let words = text.chars().any(char::is_alphanumeric);
+            Ok(if words {
+                text.trim().to_owned()
+            } else {
+                String::new()
+            })
         })
     }
 }

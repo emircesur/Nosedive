@@ -576,8 +576,11 @@ fn live_session() {
     assert_eq!(CLICKS.load(Ordering::SeqCst), 1);
     assert!(edit_value(&ui).contains("selam"), "{}", edit_value(&ui));
     CLICKS.store(0, Ordering::SeqCst);
-    // SAFETY: a press renames the fixture's button.
-    unsafe { SetWindowTextW(ui.button, w!("Nosedive test button")) };
+    // SAFETY: a press renames the fixture's button. The field only takes what fits its width.
+    unsafe {
+        SetWindowTextW(ui.button, w!("Nosedive test button"));
+        SetWindowTextW(ui.edit, w!("empty"));
+    }
     let log = live(&ui, &rules("now"), &["Nosedive test button nerede"]);
     assert_eq!(last(&log), ("done", ""), "{log:?}");
     assert_eq!(CLICKS.load(Ordering::SeqCst), 0, "showing must not press");
