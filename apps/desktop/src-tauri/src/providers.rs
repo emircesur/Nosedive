@@ -16,6 +16,7 @@ type Result<T> = std::result::Result<T, &'static str>;
 enum Vendor {
     Claude,
     DeepSeek,
+    Gemini,
     MiMo,
     Plan,
 }
@@ -65,6 +66,10 @@ fn destination(id: &str) -> Result<(Vendor, &'static str)> {
             Vendor::DeepSeek,
             "https://api.deepseek.com/chat/completions",
         ),
+        "gemini" => (
+            Vendor::Gemini,
+            "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions",
+        ),
         "mimo" => (
             Vendor::MiMo,
             "https://api.xiaomimimo.com/v1/chat/completions",
@@ -89,6 +94,7 @@ fn valid_model(vendor: Vendor, model: &str) -> bool {
     let prefix = match vendor {
         Vendor::Claude => "claude-",
         Vendor::DeepSeek => "deepseek-",
+        Vendor::Gemini => "gemini-",
         _ => "mimo-",
     };
     model.starts_with(prefix)
@@ -101,11 +107,28 @@ fn valid_model(vendor: Vendor, model: &str) -> bool {
 /// Models that take pictures, from each service's own documentation.
 fn pictures(vendor: Vendor, model: &str) -> bool {
     match vendor {
-        Vendor::Claude => true,
+        Vendor::Claude | Vendor::Gemini => true,
         Vendor::DeepSeek => model == "deepseek-flash" || model.contains("vision"),
         Vendor::MiMo | Vendor::Plan => {
             model.starts_with("mimo-v2.6") || model.contains("omni") || model == "mimo-v2.5"
         }
+    }
+}
+
+fn valid_key(vendor: Vendor, key: &str) -> bool {
+    let start = match vendor {
+        Vendor::Plan => key.starts_with("tp-") || key.starts_with("ttp-"),
+        Vendor::Claude => key.starts_with("sk-ant-api"),
+        Vendor::Gemini => !key.starts_with("sk-") && !key.starts_with("tp-"),
+        _ => key.starts_with("sk-") && !key.starts_with("sk-ant-"),
+    };
+    start && (12..=1024).contains(&key.len()) && key.bytes().all(|b| b.is_ascii_graphic())
+}
+/// Whether a stored key looks like one of this service.
+pub fn fits(id: &str, key: &str) -> bool {
+    match id {
+        "openai" => crate::audio::valid_key(key),
+        _ => destination(id).is_ok_and(|(vendor, _)| valid_key(vendor, key)),
     }
 }
 
@@ -115,13 +138,7 @@ impl Connection {
         if !valid_model(vendor, &model) {
             return Err("model");
         }
-        let valid = match vendor {
-            Vendor::Plan => key.starts_with("tp-") || key.starts_with("ttp-"),
-            Vendor::Claude => key.starts_with("sk-ant-api"),
-            _ => key.starts_with("sk-") && !key.starts_with("sk-ant-"),
-        };
-        if !valid || !(12..=1024).contains(&key.len()) || !key.bytes().all(|b| b.is_ascii_graphic())
-        {
+        if !valid_key(vendor, &key) {
             return Err("key");
         }
         Ok(Self {
@@ -146,6 +163,15 @@ impl Connection {
         }
         payload
     }
+    pub(crate) fn warm(&self) {
+        crate::chat::touch(self.signed(crate::chat::http().get(self.listing())));
+    }
+    fn listing(&self) -> String {
+        match self.vendor {
+            Vendor::Claude => "https://api.anthropic.com/v1/models?limit=100".into(),
+            _ => self.endpoint.replace("/chat/completions", "/models"),
+        }
+    }
 
     #[cfg_attr(not(windows), allow(dead_code))]
     pub(crate) fn sees(&self) -> bool {
@@ -153,12 +179,8 @@ impl Connection {
     }
     /// The models this key can use, as the service lists them.
     fn models(&self) -> Result<Vec<String>> {
-        let address = match self.vendor {
-            Vendor::Claude => "https://api.anthropic.com/v1/models?limit=100".into(),
-            _ => self.endpoint.replace("/chat/completions", "/models"),
-        };
         let mut res = self
-            .signed(crate::chat::http().get(address))
+            .signed(crate::chat::http().get(self.listing()))
             .call()
             .map_err(|e| match e {
                 ureq::Error::StatusCode(401 | 403) => "access",
@@ -182,9 +204,11 @@ impl Connection {
             .into_iter()
             .flatten()
             .filter_map(|m| m["id"].as_str())
+            // Google writes them with a folder in front.
+            .map(|m| m.strip_prefix("models/").unwrap_or(m))
             .filter(|m| valid_model(self.vendor, m))
             .filter(|m| {
-                !["tts", "asr", "audio", "embed"]
+                !["tts", "asr", "audio", "embed", "image", "live"]
                     .iter()
                     .any(|w| m.contains(w))
             })
@@ -231,10 +255,15 @@ impl Connection {
             }
             None => json!(data),
         };
-        let mut payload = json!({"model":self.model,"stream":true,"thinking":{"type":"disabled"},
+        let mut payload = json!({"model":self.model,"stream":true,
             "response_format":{"type":"json_object"},
             "messages":[{"role":"system","content":system},{"role":"user","content":content}]});
-        let limit = if self.vendor == Vendor::DeepSeek {
+        if self.vendor == Vendor::Gemini {
+            payload["reasoning_effort"] = json!("low");
+        } else {
+            payload["thinking"] = json!({"type":"disabled"});
+        }
+        let limit = if matches!(self.vendor, Vendor::DeepSeek | Vendor::Gemini) {
             "max_tokens"
         } else {
             "max_completion_tokens"
@@ -347,8 +376,18 @@ pub fn use_key(
     provider: String,
     model: String,
     key: String,
+    keep: Option<bool>,
 ) -> Result<()> {
-    keys.set(&provider, &model, &key)
+    // Without a new key, the saved one or the one from the environment is used.
+    if key.is_empty() {
+        let saved = crate::shelf::find(&provider).ok_or("key")?;
+        return keys.set(&provider, &model, &saved);
+    }
+    keys.set(&provider, &model, &key)?;
+    if keep.unwrap_or(false) {
+        crate::shelf::keep(&provider, Some(&key))?;
+    }
+    Ok(())
 }
 
 /// Another model with the key that is already in memory.
@@ -463,6 +502,7 @@ mod tests {
             ("deepseek", "deepseek-flash", "sk-example-only"),
             ("anthropic", "claude-sonnet-5", "sk-ant-api-example"),
             ("mimo", "mimo-v2.6-flash", "sk-example-only"),
+            ("gemini", "gemini-flash-latest", "AIzaExampleOnly"),
         ] {
             let c = Connection::new(id, m.to_owned(), k.to_owned()).unwrap();
             let body = c.payload("hello", "instructions");
@@ -529,6 +569,32 @@ mod tests {
         let list = json!({"data":[{"id":"deepseek-flash"},{"id":"deepseek-tts-1"},{"id":"other"},{"id":7}]});
         assert_eq!(now.usable(&list), ["deepseek-flash"]);
         assert!(now.usable(&json!({"error":"x"})).is_empty());
+    }
+    #[test]
+    fn gemini_uses_its_own_words() {
+        assert!(!fits("gemini", "sk-example-only") && fits("gemini", "AIzaExampleOnly"));
+        assert!(fits("openai", "sk-proj-example-only") && !fits("openai", "sk-ant-api-example"));
+        assert!(!fits("nowhere", "sk-example-only"));
+        let form = Form {
+            system: "Pick one.",
+            data: json!({}),
+            schema: json!({"type":"object"}),
+            predict: 10,
+            live: true,
+            image: Some("QUJD"),
+        };
+        let c = Connection::new(
+            "gemini",
+            "gemini-flash-latest".into(),
+            "AIzaExampleOnly".into(),
+        )
+        .unwrap();
+        let body = c.form(&form);
+        assert!(c.sees() && body["thinking"].is_null() && body["max_tokens"].is_number());
+        assert_eq!(body["reasoning_effort"], "low");
+        assert!(c.listing().ends_with("/v1beta/openai/models"));
+        let list = json!({"data":[{"id":"models/gemini-3.8-flash"},{"id":"models/gemini-3.8-live"},{"id":"models/imagen"}]});
+        assert_eq!(c.usable(&list), ["gemini-3.8-flash"]);
     }
     #[test]
     fn a_refusal_is_named() {

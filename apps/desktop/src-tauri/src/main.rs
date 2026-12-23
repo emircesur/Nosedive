@@ -8,14 +8,17 @@ mod control;
 #[cfg(any(windows, test))]
 #[cfg_attr(not(windows), allow(dead_code))]
 mod dash;
+mod ear;
 #[cfg(windows)]
 mod indicator;
 mod keys;
 mod nose;
 mod notch;
+mod note;
 mod ollama;
 mod pet;
 mod providers;
+mod shelf;
 #[cfg(all(test, windows))]
 mod smoke;
 mod turn;
@@ -128,12 +131,17 @@ async fn transcribe(samples: Vec<i16>, language: String) -> Result<String, &'sta
         return Err("language");
     }
     tauri::async_runtime::spawn_blocking(move||{
+        // Without a downloaded model, a Whisper server the person runs still works.
+        if ear::ready() {
+            let text = ear::hear(&samples, &language)?;
+            return if text.is_empty() { Err("empty") } else { Ok(text) };
+        }
         let boundary="nosediveLocalAudioBoundary";
         let mut data=format!("--{boundary}\r\nContent-Disposition: form-data; name=\"language\"\r\n\r\n{language}\r\n--{boundary}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"audio.wav\"\r\nContent-Type: audio/wav\r\n\r\n").into_bytes();
         data.extend(wav(samples)?);
         data.extend(format!("\r\n--{boundary}--\r\n").as_bytes());
         let http=ureq::Agent::new_with_config(ureq::Agent::config_builder().proxy(None).max_redirects(0).timeout_global(Some(Duration::from_secs(30))).build());
-        let mut response=http.post("http://127.0.0.1:8178/inference").header("Content-Type",format!("multipart/form-data; boundary={boundary}")).send(&data).map_err(|_|"whisper")?;
+        let mut response=http.post("http://127.0.0.1:8178/inference").header("Content-Type",format!("multipart/form-data; boundary={boundary}")).send(&data).map_err(|_|"nowhisper")?;
         if !response.status().is_success(){return Err("whisper")}
         let result:Value=response.body_mut().with_config().limit(16384).read_json().map_err(|_|"whisper")?;
         result["text"].as_str().map(str::trim).filter(|s|!s.is_empty()).map(str::to_owned).ok_or("empty")
@@ -155,15 +163,25 @@ fn main() {
                 use tauri::Manager;
                 window.state::<control::Controller>().stop();
                 window.state::<turn::Turns>().halt();
-                if let Some(p) = window.get_webview_window("companion") {
-                    let _ = p.destroy();
+                for name in ["companion", "note"] {
+                    if let Some(p) = window.get_webview_window(name) {
+                        let _ = p.destroy();
+                    }
                 }
             }
         })
         .manage(Mutex::new(InstantCommands::default()))
         .manage(chat::Account::default())
         .manage(bridge::Bridge::default())
+        .manage(note::Note::default())
         .manage(audio::Key::default())
+        .setup(|app| {
+            use tauri::Manager;
+            shelf::open(app.handle());
+            ear::open(app.handle());
+            app.state::<audio::Key>().open();
+            Ok(())
+        })
         .manage(providers::Keys::default())
         .manage(turn::Turns::default())
         .manage(keys::Keys::default())
@@ -180,6 +198,23 @@ fn main() {
             bridge::bridge_close,
             bridge::bridge_status,
             audio::voice_key,
+            audio::voice_ready,
+            audio::voice_settings,
+            audio::google_key,
+            audio::google_saved,
+            audio::cloud_warm,
+            ear::ear_state,
+            ear::ear_install,
+            ear::ear_cancel,
+            ear::ear_remove,
+            ear::ear_warm,
+            shelf::keys_saved,
+            shelf::key_drop,
+            shelf::keys_edit,
+            note::note_show,
+            note::note_text,
+            note::note_fit,
+            note::note_close,
             audio::list_voices,
             audio::speech,
             audio::cloud_transcribe,
@@ -195,6 +230,7 @@ fn main() {
             control::session_answer,
             control::routine_check,
             control::session_hold,
+            control::session_warm,
             control::session_cancel,
             control::session_approve,
             control::session_stop,

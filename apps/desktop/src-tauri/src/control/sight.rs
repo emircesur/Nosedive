@@ -175,6 +175,82 @@ impl Sight {
         count == 0 || sum / count > 40
     }
 }
+/// Side of the squares that are looked at to find an empty place.
+const CELL: u32 = 16;
+/// The left top corner for a card of this size where it hides the least: plain background,
+/// away from text, pictures and `avoid`. `bgra` holds the screen inside `area`.
+pub fn quiet(area: Area, bgra: &[u8], card: (u32, u32), avoid: &[Area]) -> Option<(i32, i32)> {
+    let (w, h) = (area.width(), area.height());
+    let (cols, rows) = ((w / CELL) as usize, (h / CELL) as usize);
+    // One free square around the card, so that it does not touch what is next to it.
+    let (cw, ch) = (
+        card.0.div_ceil(CELL) as usize + 2,
+        card.1.div_ceil(CELL) as usize + 2,
+    );
+    if cw > cols || ch > rows || bgra.len() != w as usize * h as usize * 4 {
+        return None;
+    }
+    let busy = |col: usize, row: usize| {
+        let (left, top) = (col as u32 * CELL, row as u32 * CELL);
+        let spot = Area(
+            area.0 + left as i32,
+            area.1 + top as i32,
+            area.0 + (left + CELL) as i32,
+            area.1 + (top + CELL) as i32,
+        );
+        if avoid.iter().any(|a| a.shared(spot).is_some()) {
+            return 60.0;
+        }
+        let mut low = [255u8; 3];
+        let mut high = [0u8; 3];
+        for y in (top..top + CELL).step_by(2) {
+            for x in (left..left + CELL).step_by(2) {
+                let i = (y as usize * w as usize + x as usize) * 4;
+                for c in 0..3 {
+                    low[c] = low[c].min(bgra[i + c]);
+                    high[c] = high[c].max(bgra[i + c]);
+                }
+            }
+        }
+        let range = (0..3).map(|c| high[c] - low[c]).max().unwrap_or(0);
+        match range {
+            0..=10 => 0.0,
+            11..=40 => 0.4,
+            _ => 1.0,
+        }
+    };
+    // Sums of everything above and to the left make each candidate four additions.
+    let mut sums = vec![0f32; (cols + 1) * (rows + 1)];
+    let at = |col: usize, row: usize| row * (cols + 1) + col;
+    for row in 0..rows {
+        let mut line = 0.0;
+        for col in 0..cols {
+            line += busy(col, row);
+            sums[at(col + 1, row + 1)] = sums[at(col + 1, row)] + line;
+        }
+    }
+    let mut best: Option<(f32, usize, usize)> = None;
+    for row in 0..=rows - ch {
+        for col in 0..=cols - cw {
+            let hidden =
+                sums[at(col + cw, row + ch)] - sums[at(col, row + ch)] - sums[at(col + cw, row)]
+                    + sums[at(col, row)];
+            // Among equally empty places, the right side at about a third of the height.
+            let aside = (cols - cw - col) as f32 / cols as f32;
+            let lower = (row as f32 / rows as f32 - 0.3).abs();
+            let cost = hidden + (aside + lower) * 4.0;
+            if best.is_none_or(|(c, ..)| cost < c) {
+                best = Some((cost, col, row));
+            }
+        }
+    }
+    best.map(|(_, col, row)| {
+        (
+            area.0 + ((col as u32 + 1) * CELL) as i32,
+            area.1 + ((row as u32 + 1) * CELL) as i32,
+        )
+    })
+}
 /// Whether two small pictures differ in more than a blinking cursor or a spinner.
 pub fn stirred(before: &[u8], after: &[u8]) -> bool {
     let changed = before
@@ -205,6 +281,39 @@ pub(super) mod tests {
         let mut sight = Sight::new(SCREEN, &filled(SCREEN, 200), &[(SCREEN, true)], &[]).unwrap();
         sight.grid = sight.size();
         sight
+    }
+    #[test]
+    fn cards_go_where_nothing_is() {
+        let area = Area(100, 0, 1380, 800);
+        let mut page = filled(area, 250);
+        // Text on the left and across the bottom, like a shopping cart with a summary.
+        let mut write = |part: Area| {
+            for y in part.1..part.3 {
+                for x in part.0..part.2 {
+                    if (x / 3 + y / 5) % 2 == 0 {
+                        let i = (y * 1280 + x - 100) as usize * 4;
+                        page[i..i + 3].fill(20);
+                    }
+                }
+            }
+        };
+        let text = [
+            Area(140, 100, 900, 780),
+            Area(960, 100, 1340, 330),
+            Area(900, 700, 1380, 790),
+        ];
+        text.iter().for_each(|&t| write(t));
+        let card = (340, 130);
+        let (x, y) = quiet(area, &page, card, &[]).unwrap();
+        let place = Area(x, y, x + 340, y + 130);
+        assert!(text.iter().all(|t| t.shared(place).is_none()), "{place:?}");
+        assert!(x > 900 && place.shared(area) == Some(place));
+        // Where the person points stays free, even if it is empty.
+        let pointer = Area(1000, 340, 1380, 540);
+        let (x, y) = quiet(area, &page, card, &[pointer]).unwrap();
+        assert!(pointer.shared(Area(x, y, x + 340, y + 130)).is_none());
+        assert_eq!(quiet(area, &page, (1300, 100), &[]), None);
+        assert_eq!(quiet(area, &page[4..], card, &[]), None);
     }
     #[test]
     fn small_movements_do_not_count() {

@@ -241,6 +241,10 @@ impl Session {
             std::mem::take(&mut s.advice)
         })
     }
+    /// Something was said that the plan does not know yet.
+    pub fn waiting(&self) -> bool {
+        self.with(|s| s.replan || s.held).unwrap_or(true)
+    }
     pub fn reading(&self, on: bool) -> Result<()> {
         self.with(|s| s.reading = on)
     }

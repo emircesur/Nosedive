@@ -10,8 +10,10 @@ license = "MIT"
 tauri-build = { version = "2", features = [] }
 
 [features]
-default = ["custom-protocol"]
+default = ["custom-protocol","whisper"]
 custom-protocol = ["tauri/custom-protocol"]
+# Speech to text inside the app. Needs CMake and a C++ compiler.
+whisper = ["dep:whisper-rs"]
 
 [dependencies]
 tauri = { version = "2", features = [] }
@@ -21,6 +23,7 @@ nosedive-brain = { path = "../../../crates/nosedive-brain" }
 nosedive-safety = { path = "../../../crates/nosedive-safety" }
 ureq = { version = "3.6", default-features = false, features = ["json","native-tls"] }
 url = "2.5"
+whisper-rs = { version = "0.16", optional = true }
 uuid = { version = "1", features = ["v4"] }
 sha2 = "0.11"
 base64 = "0.23"

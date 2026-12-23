@@ -12,7 +12,9 @@ import { Avatar } from "./wave";
 import { createRoot } from "react-dom/client";
 import { useEffect, useRef, useState } from "react";
 import { Channel, invoke, isTauri } from "@tauri-apps/api/core";
-import { ApiSettings, label, type Api } from "./connections";
+import { ApiSettings, label, reconnect, type Api } from "./connections";
+import { NoteCard } from "./note";
+import { sttProblem, warmEars, writeDown } from "./stt.ts";
 import { Live } from "./live";
 import { Flow } from "./flow";
 import { reply, type Mind } from "./mind.ts";
@@ -219,6 +221,16 @@ function App() {
   ].includes(phase);
   const native = isTauri();
   const updates = useUpdates(native && accepted);
+  useEffect(() => {
+    if (!native) return;
+    void reconnect()
+      .then((found) => {
+        if (!found) return;
+        setApi((now) => now ?? found);
+        setViaKey(true);
+      })
+      .catch(() => {});
+  }, [native]);
   useEffect(() => {
     if (native)
       void invoke<boolean>("supports_live")
@@ -505,7 +517,10 @@ function App() {
       }
     }
   }
-  const micReady = voice && (audio.cfg.stt !== "cloud" || audio.connected);
+  const micReady =
+    voice &&
+    (audio.cfg.stt === "local" ||
+      (audio.cfg.stt === "cloud" ? audio.connected : !!audio.google.trim()));
   function chooseWake(on: boolean) {
     setWake(on);
     if (on) {
@@ -611,13 +626,7 @@ function App() {
             new Blob(chunks, { type: recorder.mimeType }),
           );
           if (serial.current !== current) return;
-          const transcript = await invoke<string>(
-            audio.cfg.stt === "cloud" ? "cloud_transcribe" : "transcribe",
-            {
-              samples,
-              language: lang,
-            },
-          );
+          const transcript = await writeDown(samples, lang, audio.cfg.stt);
           if (serial.current === current) {
             if (live) {
               hear({ text: transcript });
@@ -637,20 +646,15 @@ function App() {
               setTimeout(() => input.current?.focus());
             }
           }
-        } catch {
+        } catch (reason) {
           if (serial.current === current) {
             setPhase("error");
-            setResponse(
-              audio.cfg.stt === "local"
-                ? s.voiceError
-                : t
-                  ? "Mikrofonu ve OpenAI ses erişimini kontrol et."
-                  : "Check microphone and OpenAI audio access.",
-            );
+            setResponse(sttProblem(reason, t));
           }
         }
       };
       recorder.start();
+      warmEars(audio.cfg.stt);
       setPhase("listening");
     } catch {
       release();
@@ -978,7 +982,7 @@ function App() {
           mind={mind ?? decider}
           voice={micReady}
           allow={() => {
-            if (audio.cfg.stt === "cloud" && !audio.connected) go(3, 3);
+            if (voice && !micReady) go(3, 3);
             else enable(true);
           }}
           bar={notch ? bar : undefined}
@@ -1008,9 +1012,9 @@ function App() {
           woken={woken}
           talk={flowTalk}
           onActive={setFlowing}
-          onDock={() => {
+          onDock={(open) => {
             if (!native) return;
-            unfold(true);
+            unfold(open);
             setNotch(true);
           }}
         />
@@ -1303,8 +1307,10 @@ function App() {
               <i />
               {mode === "chat"
                 ? destination
-                : audio.cfg.stt === "cloud" && voice
-                  ? "OpenAI STT"
+                : audio.cfg.stt !== "local" && voice
+                  ? audio.cfg.stt === "cloud"
+                    ? "OpenAI STT"
+                    : "Gemini STT"
                   : s.local}
             </span>
           </section>
@@ -1554,7 +1560,9 @@ function App() {
 }
 createRoot(document.getElementById("root")!).render(
   <Boundary>
-    {"__NOSE_PET__" in window ? (
+    {"__NOSE_NOTE__" in window ? (
+      <NoteCard />
+    ) : "__NOSE_PET__" in window ? (
       <Pet />
     ) : window.NosediveAndroid ? (
       <Mobile />

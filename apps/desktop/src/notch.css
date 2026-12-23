@@ -23,6 +23,57 @@ main[data-notch="true"] {
 main[data-notch="true"]:has(.notch[data-open="false"]) {
   width: 330px;
 }
+main[data-notch="true"]:has(.notch[data-quick="true"]) {
+  width: 400px;
+}
+/* Small, but ready to type. The status moves into the empty field. */
+.notch[data-quick="true"] .notchTitle {
+  flex: none;
+  padding: 3px;
+}
+.notch[data-quick="true"] .notchTitle span[role="status"] {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+.quick {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  height: 34px;
+  padding: 0 4px 0 13px;
+  border-radius: 17px;
+  background: #ffffff12;
+}
+.quick:focus-within {
+  box-shadow: inset 0 0 0 1px #6fe3b69c;
+}
+.quick input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  outline: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-size: 13.5px;
+}
+.notch .quick input:focus-visible {
+  outline: 0;
+}
+.quick input::placeholder {
+  color: #a9bab4;
+}
+.quick .submit {
+  flex: none;
+  width: 27px;
+  height: 27px;
+  min-height: 27px;
+}
 main[data-notch="true"] > aside {
   color: #ffb3a6;
   font-size: 12.5px;

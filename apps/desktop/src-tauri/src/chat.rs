@@ -90,6 +90,13 @@ impl Account {
     }
 }
 impl Access {
+    pub(crate) fn warm(&self) {
+        touch(
+            http()
+                .get(format!("{API}/models"))
+                .header("Authorization", format!("Bearer {}", self.token)),
+        );
+    }
     pub(crate) fn ask(
         &self,
         text: &str,
@@ -145,6 +152,25 @@ impl Access {
     }
 }
 
+pub(super) fn tls() -> TlsConfig {
+    TlsConfig::builder()
+        .provider(TlsProvider::NativeTls)
+        .root_certs(RootCerts::PlatformVerifier)
+        .build()
+}
+/// Opens the connection before it is needed. The answer does not matter.
+pub(super) fn touch(request: ureq::RequestBuilder<ureq::typestate::WithoutBody>) {
+    let answer = request
+        .config()
+        .http_status_as_error(false)
+        .timeout_global(Some(Duration::from_secs(8)))
+        .build()
+        .call();
+    if let Ok(mut answer) = answer {
+        // Only a finished answer leaves the connection open for the next request.
+        let _ = answer.body_mut().with_config().limit(1 << 20).read_to_vec();
+    }
+}
 pub(super) fn http() -> &'static ureq::Agent {
     static SHARED: std::sync::OnceLock<ureq::Agent> = std::sync::OnceLock::new();
     SHARED.get_or_init(|| {
@@ -152,12 +178,9 @@ pub(super) fn http() -> &'static ureq::Agent {
             .proxy(None)
             .max_redirects(0)
             .timeout_global(Some(Duration::from_secs(60)))
-            .tls_config(
-                TlsConfig::builder()
-                    .provider(TlsProvider::NativeTls)
-                    .root_certs(RootCerts::PlatformVerifier)
-                    .build(),
-            )
+            // The next sentence reuses the open connection. A closed one is noticed.
+            .max_idle_age(Duration::from_secs(55))
+            .tls_config(tls())
             .build()
             .new_agent()
     })

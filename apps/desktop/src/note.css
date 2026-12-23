@@ -1,0 +1,60 @@
+body:has(.notePage) {
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  background: transparent;
+}
+.notePage {
+  position: fixed;
+  inset: 0;
+}
+.noteCard {
+  position: absolute;
+  inset: 14px 14px 14px 6px;
+  overflow: auto;
+  scrollbar-width: thin;
+  padding: 13px 18px;
+  border-radius: 18px;
+  background: #0b100f;
+  color: #f2f7f5;
+  color-scheme: dark;
+  font-size: 14px;
+  line-height: 21px;
+  box-shadow:
+    0 6px 14px #0006,
+    inset 0 0 0 1px #ffffff1c;
+  cursor: grab;
+  overflow-wrap: anywhere;
+}
+/* Dragging works on the text too, so it cannot be selected. */
+.noteCard * {
+  pointer-events: none;
+}
+.noteCard ul,
+.noteCard ol {
+  margin: 4px 0 0;
+  padding-left: 17px;
+}
+.noteCard p {
+  margin: 0;
+}
+.noteClose {
+  position: absolute;
+  top: 1px;
+  right: 1px;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: #f2f7f5;
+  color: #0b100f;
+  box-shadow: 0 2px 6px #0007;
+  cursor: pointer;
+}
+.noteClose:hover {
+  background: #6fe3b6;
+}

@@ -30,6 +30,8 @@ pub struct Controller {
     session: Arc<Mutex<Option<Arc<session::Session>>>>,
     /// Whether spoken words may answer a question in the current session.
     by_voice: Arc<std::sync::atomic::AtomicBool>,
+    /// The model of the current session, to have its connection open in time.
+    brain: Arc<Mutex<Option<Brain>>>,
     /// The window of the previous session, to continue without picking again.
     #[cfg(windows)]
     place: Arc<Mutex<Option<win::Place>>>,
@@ -222,6 +224,9 @@ pub fn session_start(
                 old.stop();
             }
         }
+        if let Ok(mut current) = controller.brain.lock() {
+            current.clone_from(&setup.brain);
+        }
         if let Some(brain) = setup.brain.clone() {
             // A failure shows up with the first sentence that needs the model.
             std::thread::spawn(move || brain.warm());
@@ -293,6 +298,27 @@ pub fn session_hold(
     talking: bool,
 ) -> Result<(), &'static str> {
     control.session()?.hold(talking)
+}
+/// The person starts to speak or type. A service that was quiet for a while closed the
+/// connection, and opening it takes longer than the first words.
+#[tauri::command]
+pub fn session_warm(control: tauri::State<'_, Controller>) {
+    let brain = control.brain.lock().ok().and_then(|b| b.clone());
+    if let Some(brain) = brain.filter(|b| !b.local() && control.session().is_ok()) {
+        std::thread::spawn(move || brain.warm());
+    }
+}
+/// An empty place on the screen for a card of this size in pixels.
+pub fn calm(card: (u32, u32)) -> Option<(i32, i32)> {
+    #[cfg(windows)]
+    {
+        win::calm_in_front(card)
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = card;
+        None
+    }
 }
 #[tauri::command]
 pub fn session_cancel(control: tauri::State<'_, Controller>) -> Result<(), &'static str> {

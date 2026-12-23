@@ -551,6 +551,31 @@ fn live_session() {
         "{}",
         edit_value(&ui)
     );
+    // One answer can carry the next steps, so two controls need one look and two answers.
+    CLICKS.store(0, Ordering::SeqCst);
+    let steps = vec![
+        json!({"do":"type","id":1,"text":"selam","then":[{"do":"press","id":2,"text":""}]}),
+        json!({"do":"note","id":0,"text":"- selam"}),
+        json!({"do":"finish","id":0,"text":"Bitti"}),
+    ];
+    let log = planned(
+        &ui,
+        &rules("now"),
+        &["görev: selam yaz ve düğmeye bas"],
+        steps,
+        false,
+    );
+    let count = |state: &str| log.iter().filter(|e| e["state"] == state).count();
+    assert_eq!(last(&log), ("done", ""), "{log:?}");
+    assert_eq!((count("task"), count("note")), (3, 1), "{log:?}");
+    assert!(
+        log.iter()
+            .all(|e| e["state"] != "done" || e["spent"].is_object())
+    );
+    thread::sleep(Duration::from_millis(150));
+    assert_eq!(CLICKS.load(Ordering::SeqCst), 1);
+    assert!(edit_value(&ui).contains("selam"), "{}", edit_value(&ui));
+    CLICKS.store(0, Ordering::SeqCst);
     let log = live(&ui, &rules("now"), &["Nosedive test button nerede"]);
     assert_eq!(last(&log), ("done", ""), "{log:?}");
     assert_eq!(CLICKS.load(Ordering::SeqCst), 0, "showing must not press");
@@ -642,6 +667,65 @@ fn green_pointer_stays_out_of_the_picture() {
     indicator::mood(None, false);
     thread::sleep(Duration::from_millis(200));
     assert_eq!(indicator::place(), None);
+}
+
+/// The note card finds an empty place, stays out of pictures and lets clicks through while
+/// something under it is used.
+#[test]
+#[ignore = "Shows a small window over a disposable form for a moment."]
+fn note_card_hides_nothing() {
+    let ui = fixture();
+    let apartment = Apartment::open().unwrap();
+    let client = apartment.client().unwrap();
+    let place = flow::Place::of(ui.owner).unwrap();
+    let start = Instant::now();
+    let form = look::calm(&place, (120, 40), Vec::new());
+    eprintln!("a place for the card in {:?}: {form:?}", start.elapsed());
+    let at = center(ui.button);
+    let before = look::look(&client, &place).unwrap();
+    // SAFETY: a popup of a system class over the button, destroyed below.
+    let card = unsafe {
+        CreateWindowExW(
+            WS_EX_TOPMOST | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW,
+            w!("STATIC"),
+            w!("card"),
+            WS_POPUP | WS_VISIBLE,
+            at.x - 40,
+            at.y - 12,
+            80,
+            24,
+            null_mut(),
+            null_mut(),
+            null_mut(),
+            null(),
+        )
+    };
+    assert!(!card.is_null());
+    crate::note::take(card);
+    if !crate::note::is(card) {
+        eprintln!("this Windows cannot leave windows out of pictures");
+    } else {
+        thread::sleep(Duration::from_millis(200));
+        let during = look::look(&client, &place).unwrap();
+        assert!(
+            !before.differs(&during, (at.x, at.y)),
+            "it is in the picture"
+        );
+        assert_eq!(root(at).unwrap(), card);
+        {
+            let _aside = crate::note::Aside::from(&[(at.x, at.y)]);
+            assert_eq!(root(at).unwrap(), ui.owner);
+        }
+        assert_eq!(root(at).unwrap(), card, "it comes back");
+        let _far = crate::note::Aside::from(&[(at.x + 400, at.y + 400)]);
+        assert_eq!(
+            root(at).unwrap(),
+            card,
+            "it only moves when it is in the way"
+        );
+    }
+    // SAFETY: the window made above.
+    unsafe { DestroyWindow(card) };
 }
 
 /// The model's positions refer to a picture of the form. Real pixels, real clicks.

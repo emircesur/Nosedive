@@ -5,6 +5,8 @@ import { clock } from "./listen.ts";
 import { onDevice, type Mind } from "./mind.ts";
 import { useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
+import { MicTest, SpeechModel } from "./speech";
+import type { Ears } from "./stt.ts";
 import { measure, Orb, type Level, type Role, roles } from "./wave";
 import { Volume2, AudioLines, Mic, Headphones, Keyboard } from "lucide-react";
 
@@ -13,7 +15,7 @@ type Setup = {
   read: "off" | "answers" | "steps";
   engine: "windows" | "kokoro" | "reader";
   voice: string;
-  stt: "local" | "cloud";
+  stt: Ears;
   call: "live" | "realtime" | "gemini" | "local";
   /** Speaking over a local reply stops it. */
   interrupt: boolean;
@@ -215,8 +217,36 @@ export function useSound(lang: string) {
     [call, calling] = useState(""),
     [since, began] = useState(0),
     [error, fail] = useState("");
-  /** The Gemini key, for calls and live mode. Gone when the app closes. */
-  const [google, setGoogle] = useState("");
+  /** The Gemini key, for calls, live mode and dictation. Gone when the app closes, unless
+   *  the person saved it. */
+  const [google, writeGoogle] = useState("");
+  const [kept, keep] = useState(false);
+  function setGoogle(value: string) {
+    writeGoogle(value);
+    keep(false);
+    void invoke("google_key", { value }).catch(() => {});
+  }
+  async function keepGoogle() {
+    try {
+      await invoke("google_key", { value: google, keep: true });
+      keep(true);
+    } catch {
+      fail(tr ? "Gemini anahtarını kontrol et." : "Check your Gemini key.");
+    }
+  }
+  useEffect(() => {
+    // Keys from the .env file or from the environment are there from the start.
+    void invoke<boolean>("voice_ready")
+      .then((ready) => key(!!ready))
+      .catch(() => {});
+    void invoke<string | null>("google_saved")
+      .then((saved) => {
+        if (!saved) return;
+        writeGoogle((old) => old || saved);
+        keep(true);
+      })
+      .catch(() => {});
+  }, []);
   const job = useRef<AbortController | null>(null);
   const level = useRef(0);
   function stop() {
@@ -269,12 +299,20 @@ export function useSound(lang: string) {
         if (chunk.trim())
           await play(task.signal, cfg, chunk, lang, role, level);
       }
-    } catch {
+    } catch (reason) {
       if (!task.signal.aborted)
         fail(
-          tr
-            ? "Ses üretilemedi. Seçili motoru kontrol et."
-            : "Check your speech engine.",
+          reason === "novoice"
+            ? tr
+              ? "Bu bilgisayarda Türkçe Windows sesi yok. Ses ayarından ekleyebilirsin."
+              : "This computer has no English Windows voice. Add one in the voice settings."
+            : reason === "kokoro"
+              ? tr
+                ? "Kokoro çalışmıyor. Windows sesini seç ya da Kokoro'yu başlat."
+                : "Kokoro is not running. Choose the Windows voice or start Kokoro."
+              : tr
+                ? "Ses üretilemedi. Seçili motoru kontrol et."
+                : "Check your speech engine.",
         );
     } finally {
       if (job.current === task) {
@@ -321,6 +359,7 @@ export function useSound(lang: string) {
             ),
           cfg.interrupt,
           halt,
+          cfg.stt,
         );
       } else if (cfg.call === "gemini") await gemini(stream, google, limit);
       else
@@ -369,6 +408,8 @@ export function useSound(lang: string) {
     connected,
     google,
     setGoogle,
+    kept,
+    keepGoogle,
     say,
     talk,
     stop,
@@ -413,17 +454,31 @@ export function VoiceSettings({
 }) {
   const { cfg, change, connected, key, tr } = audio;
   const [secret, edit] = useState(""),
-    [voices, list] = useState<Voice[]>([]);
+    [store, keep] = useState(localStorage.keepKeys === "1"),
+    [voices, list] = useState<Voice[] | null>(null);
   useEffect(() => {
-    void invoke<Voice[]>("list_voices")
-      .then(list)
-      .catch(() => {});
+    const load = () =>
+      void invoke<Voice[]>("list_voices")
+        .then(list)
+        .catch(() => {});
+    load();
+    // A voice may have been added in Windows meanwhile.
+    window.addEventListener("focus", load);
+    return () => window.removeEventListener("focus", load);
   }, []);
+  const mute =
+    cfg.engine === "windows" &&
+    !cfg.voice &&
+    !!voices &&
+    !voices.some((v) => v.lang.toLowerCase().startsWith(tr ? "tr" : "en"));
   async function unlock() {
     audio.stop();
     try {
       key(
-        await invoke<boolean>("voice_key", { value: connected ? "" : secret }),
+        await invoke<boolean>("voice_key", {
+          value: connected ? "" : secret,
+          keep: store,
+        }),
       );
       edit("");
     } catch {
@@ -479,10 +534,36 @@ export function VoiceSettings({
           value={cfg.stt}
           onChange={(e) => change({ stt: e.target.value as Setup["stt"] })}
         >
-          <option value="local">Whisper · {tr ? "yerel" : "local"}</option>
+          <option value="local">
+            Whisper · {tr ? "bu bilgisayarda" : "on this computer"}
+          </option>
           <option value="cloud">OpenAI · gpt-transcribe</option>
+          <option value="gemini">Google · Gemini</option>
         </select>
       </label>
+      {cfg.stt === "local" && <SpeechModel tr={tr} />}
+      {cfg.stt === "gemini" && (
+        <div className="row">
+          <input
+            className="field"
+            type="password"
+            autoComplete="off"
+            placeholder="Gemini API key"
+            aria-label="Gemini API key"
+            maxLength={1024}
+            value={audio.google}
+            onChange={(e) => audio.setGoogle(e.target.value)}
+          />
+          <button
+            className="small"
+            disabled={!audio.google.trim()}
+            onClick={() => void audio.keepGoogle()}
+          >
+            {audio.kept ? (tr ? "Saklandı" : "Saved") : tr ? "Sakla" : "Save"}
+          </button>
+        </div>
+      )}
+      <MicTest tr={tr} ears={cfg.stt} level={audio.level} role={audio.role} />
       <ReadChoice audio={audio} />
       <label className="setting">
         <Headphones size={17} />
@@ -511,7 +592,7 @@ export function VoiceSettings({
             {cfg.engine === "windows" ? (
               <>
                 <option value="">{tr ? "Sistem sesi" : "System voice"}</option>
-                {voices.map((v) => (
+                {(voices ?? []).map((v) => (
                   <option key={v.id} value={v.id}>
                     {v.name} · {v.lang}
                   </option>
@@ -546,11 +627,25 @@ export function VoiceSettings({
               : "Test voice"}
         </button>
       </div>
+      {mute && (
+        <div className="row" role="alert">
+          <span>
+            {tr
+              ? "Bu bilgisayarda Türkçe ses yok, o yüzden okuyamam. Windows'ta “Ses ekle”den Türkçe'yi seç."
+              : "This computer has no English voice, so nothing can be read. Choose “Add voices” in Windows."}
+          </span>
+          <button
+            className="small"
+            onClick={() => void invoke("voice_settings").catch(() => {})}
+          >
+            {tr ? "Windows ses ayarı" : "Windows voices"}
+          </button>
+        </div>
+      )}
       <p>
-        {cfg.stt === "local" ? "Whisper · 127.0.0.1:8178. " : ""}
         {tr
-          ? "OpenAI seçenekleri sesini veya okunacak metni ücretli API’ye gönderir. Anahtar yalnızca bu oturumda tutulur."
-          : "OpenAI options send audio or text to the paid API. Keys stay in memory for this session."}
+          ? "OpenAI ve Google seçenekleri sesini veya okunacak metni ücretli olabilen bir servise gönderir."
+          : "The OpenAI and Google options send audio or text to a service that may cost money."}
       </p>
       <div className="row">
         {!connected && (
@@ -578,7 +673,35 @@ export function VoiceSettings({
               : "Connect"}
         </button>
       </div>
+      {!connected && <KeepKey tr={tr} on={store} set={keep} />}
     </div>
+  );
+}
+/** Whether a new key is also written to the .env file. The last choice is remembered. */
+export function KeepKey({
+  tr,
+  on,
+  set,
+}: {
+  tr: boolean;
+  on: boolean;
+  set: (on: boolean) => void;
+}) {
+  return (
+    <label className="setting">
+      {tr
+        ? "Anahtarı bu bilgisayarda sakla (.env, şifresiz metin)"
+        : "Keep the key on this computer (.env, plain text)"}
+      <input
+        type="checkbox"
+        checked={on}
+        onChange={(e) => {
+          set(e.target.checked);
+          if (e.target.checked) localStorage.keepKeys = "1";
+          else localStorage.removeItem("keepKeys");
+        }}
+      />
+    </label>
   );
 }
 /** Local calls have no limit. Cloud calls show how much of yours is used. */

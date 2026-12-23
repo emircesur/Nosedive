@@ -1,3 +1,4 @@
+import { writeDown, type Ears } from "./stt.ts";
 import { styleFor, template } from "./characters";
 import { invoke } from "@tauri-apps/api/core";
 import type { Role, Level } from "./wave";
@@ -56,13 +57,14 @@ export async function capture(
     throw e;
   }
 }
-/** Whisper hears, the chosen model answers in text, no time limit. Speaking over a reply ends that reply. */
+/** The chosen speech service hears, the chosen model answers in text, no time limit. Speaking over a reply ends that reply. */
 export async function localLoop(
   s: Stream,
   mind: Mind,
   read: (text: string, signal: AbortSignal) => Promise<void>,
   interrupt: boolean,
   halt: () => void,
+  ears: Ears = "local",
 ) {
   const { signal, state, lang, role } = s;
   const ear = new Listener();
@@ -94,10 +96,7 @@ export async function localLoop(
     signal.addEventListener("abort", () => finish(), { once: true });
     async function answer(samples: number[], mine: number) {
       enter("thinking");
-      const text = await invoke<string>("transcribe", {
-        samples,
-        language: lang,
-      }).catch((reason) => {
+      const text = await writeDown(samples, lang, ears).catch((reason) => {
         if (reason === "empty") return "";
         throw reason;
       });

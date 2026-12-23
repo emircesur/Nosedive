@@ -1,0 +1,3 @@
+# The speech library must run on every PC with AVX2, not only on the one that built it.
+[env]
+GGML_NATIVE = "OFF"

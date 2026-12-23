@@ -72,5 +72,30 @@ jobs:
       - run: >-
           cargo test --manifest-path apps/desktop/src-tauri/Cargo.toml --locked --
           --ignored --nocapture --test-threads=1
-          isolated_controls changing_window live_session working_from_a_picture moving_the_mouse installed_programs green_pointer
+          isolated_controls changing_window live_session note_card working_from_a_picture moving_the_mouse installed_programs green_pointer
           scrolling_and_opening stop_and_talk
+  # A Windows voice speaks, the built-in Whisper writes it down, and the real page opens in WebView2.
+  speech:
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Model checksums
+        shell: bash
+        run: |
+          for f in ggml-small-q5_1.bin ggml-large-v3-turbo-q5_0.bin; do
+            echo "$f"; curl -sI "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/$f" | grep -i "x-linked\|^HTTP"
+          done
+      - run: npm ci
+        working-directory: apps/desktop
+      - run: npm run build
+        working-directory: apps/desktop
+      - run: cargo test --release --manifest-path apps/desktop/src-tauri/Cargo.toml --locked --no-run
+      - run: >-
+          cargo test --release --manifest-path apps/desktop/src-tauri/Cargo.toml --locked --
+          --ignored --nocapture --test-threads=1 native_voice speaks_and_understands
+      - run: >-
+          cargo test --release --manifest-path apps/desktop/src-tauri/Cargo.toml --locked --
+          --ignored --nocapture --test-threads=1 hidden_webview

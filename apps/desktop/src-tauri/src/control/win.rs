@@ -421,6 +421,7 @@ mod flow;
 mod look;
 mod research;
 pub(super) use flow::{Place, Setup, Start, converse};
+pub(super) use look::calm_in_front;
 fn perform(
     op: Operation,
     brain: Option<&Brain>,
