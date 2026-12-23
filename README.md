@@ -41,6 +41,8 @@ Open **Live**, start it on the whole computer or in one window, and speak or typ
 
 The strip at the top stays small and you can type into it at any time. Answers appear on a card in an empty corner of the page.
 
+<p align="center"><img src="docs/media/card-en.png" alt="The small strip with a typed question and the answer on a card beside the list" width="820"></p>
+
 Give it a whole task such as "make the title bold and save" and keep talking to correct it while it works. Tasks use the model you connect: ChatGPT, Claude, Gemini, DeepSeek, MiMo or a local one through Ollama. A model that takes pictures also sees the window, so it can click and drag where buttons have no readable names, as in many editors. [What it sees](docs/windows-control.md#looking-at-the-screen).
 
 <p align="center"><img src="docs/media/pointer-en.png" alt="The green pointer in each of its states" width="820"></p>

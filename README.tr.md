@@ -41,6 +41,8 @@ bas Başlat > doğrula Continue | yaz Elif > bas Kaydet > doğrula Continue
 
 Üstteki şerit küçük kalır ve içine her an yazabilirsin. Yanıtlar sayfanın boş bir köşesindeki kartta görünür.
 
+<p align="center"><img src="docs/media/card-tr.png" alt="Küçük şeride yazılmış bir soru ve listenin yanında kartta duran yanıt" width="820"></p>
+
 "Başlığı kalın yap ve kaydet" gibi bütün bir işi de verebilirsin. O çalışırken konuşarak düzeltirsin. Görevler bağladığın modeli kullanır: ChatGPT, Claude, Gemini, DeepSeek, MiMo ya da Ollama ile yerel bir model. Görüntü alabilen modeller pencereyi de görür. Böylece birçok düzenleme programındaki gibi adı okunamayan düğmelere de tıklayıp sürükleyebilir. [Neyi görür](docs/windows-control.md#looking-at-the-screen).
 
 <p align="center"><img src="docs/media/pointer-tr.png" alt="Yeşil imlecin bütün durumları" width="820"></p>
