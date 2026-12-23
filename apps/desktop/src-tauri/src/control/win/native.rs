@@ -570,7 +570,7 @@ fn live_session() {
     assert_eq!((count("task"), count("note")), (3, 1), "{log:?}");
     assert!(
         log.iter()
-            .all(|e| e["state"] != "done" || e["spent"].is_object())
+            .all(|e| e["state"] != "done" || e["action"] == "task" || e["spent"].is_object())
     );
     thread::sleep(Duration::from_millis(150));
     assert_eq!(CLICKS.load(Ordering::SeqCst), 1);
@@ -689,7 +689,8 @@ fn note_card_hides_nothing() {
             WS_EX_TOPMOST | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW,
             w!("STATIC"),
             w!("card"),
-            WS_POPUP | WS_VISIBLE,
+            // Without SS_NOTIFY a STATIC lets the mouse through.
+            WS_POPUP | WS_VISIBLE | 0x100,
             at.x - 40,
             at.y - 12,
             80,

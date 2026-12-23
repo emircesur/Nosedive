@@ -82,12 +82,6 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Model checksums
-        shell: bash
-        run: |
-          for f in ggml-small-q5_1.bin ggml-large-v3-turbo-q5_0.bin; do
-            echo "$f"; curl -sI "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/$f" | grep -i "x-linked\|^HTTP"
-          done
       - run: npm ci
         working-directory: apps/desktop
       - run: npm run build
@@ -96,6 +90,7 @@ jobs:
       - run: >-
           cargo test --release --manifest-path apps/desktop/src-tauri/Cargo.toml --locked --
           --ignored --nocapture --test-threads=1 native_voice speaks_and_understands
-      - run: >-
+      - if: ${{ !cancelled() }}
+        run: >-
           cargo test --release --manifest-path apps/desktop/src-tauri/Cargo.toml --locked --
           --ignored --nocapture --test-threads=1 hidden_webview

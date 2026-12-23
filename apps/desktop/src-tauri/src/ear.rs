@@ -27,13 +27,13 @@ const MODELS: [Model; 2] = [
         id: "small",
         file: "ggml-small-q5_1.bin",
         megabytes: 190,
-        sha256: "",
+        sha256: "ae85e4a935d7a567bd102fe55afc16bb595bdb618e11b2fc7591bc08120411bb",
     },
     Model {
         id: "turbo",
         file: "ggml-large-v3-turbo-q5_0.bin",
         megabytes: 574,
-        sha256: "",
+        sha256: "394221709cd5ad1f40c46e6031ca61bce88931e6e088c188294c6d5a55ffa7e2",
     },
 ];
 const SOURCE: &str = "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/";

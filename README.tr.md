@@ -37,15 +37,17 @@ bas Başlat > doğrula Continue | yaz Elif > bas Kaydet > doğrula Continue
 
 <p align="center"><img src="docs/media/live-tr.png" alt="Canlı mod geri sayarken, onay isterken ve araştırma sorusunu yanıtlarken" width="820"></p>
 
-**Canlı** bölümünü aç, bütün bilgisayarda ya da tek pencerede başlat, sonra konuş ya da yaz: "aşağı in", "Ara'ya bas", "Elif yaz", "burada masa lambası ara", "araştır: güneş paneli". Kaydırma hemen olur. Basma ve yazma iki saniye bekler, o sırada "dur" diyebilirsin. Gönderme önce sorar. Bunları genel olarak veya uygulama başına değiştirebilirsin. **Silme ve ödeme her zaman sorar.**
+**Canlı** bölümünü aç, bütün bilgisayarda ya da tek pencerede başlat, sonra konuş ya da yaz: "aşağı in", "Ara'ya bas", "Elif yaz", "burada masa lambası ara", "araştır: güneş paneli". Kaydırma hemen olur. Basma ve yazma bir saniye bekler, o sırada "dur" diyebilirsin. **Hızlı** seçersen hiç beklemez. Gönderme önce sorar. Bunları genel olarak veya uygulama başına değiştirebilirsin. **Silme ve ödeme her zaman sorar.**
 
-"Başlığı kalın yap ve kaydet" gibi bütün bir işi de verebilirsin. O çalışırken konuşarak düzeltirsin. Görevler bağladığın modeli kullanır: ChatGPT, Claude, DeepSeek, MiMo ya da Ollama ile yerel bir model. Görüntü alabilen modeller pencereyi de görür. Böylece birçok düzenleme programındaki gibi adı okunamayan düğmelere de tıklayıp sürükleyebilir. [Neyi görür](docs/windows-control.md#looking-at-the-screen).
+Üstteki şerit küçük kalır ve içine her an yazabilirsin. Yanıtlar sayfanın boş bir köşesindeki kartta görünür.
+
+"Başlığı kalın yap ve kaydet" gibi bütün bir işi de verebilirsin. O çalışırken konuşarak düzeltirsin. Görevler bağladığın modeli kullanır: ChatGPT, Claude, Gemini, DeepSeek, MiMo ya da Ollama ile yerel bir model. Görüntü alabilen modeller pencereyi de görür. Böylece birçok düzenleme programındaki gibi adı okunamayan düğmelere de tıklayıp sürükleyebilir. [Neyi görür](docs/windows-control.md#looking-at-the-screen).
 
 <p align="center"><img src="docs/media/pointer-tr.png" alt="Yeşil imlecin bütün durumları" width="820"></p>
 
 Yeşil imleç her hedefe uçar ve her tıklamayı gösterir. Ne yapıldığını hep görürsün, kendi farene de karışmaz.
 
-Onayı tıklayarak ya da sesle ver. Yerel Whisper ile konuş ya da kendi anahtarınla [Gemini Live](docs/windows-control.md#talk-through-gemini-live) dinleyip yanıtlasın. Hiç dokunmadan başlamak için "Hey Nose" de, kayıtlı adımları tek cümleyle çalıştır, son işlemi "geri al" ile topla, araştırma yanıtlarını not olarak sakla.
+Onayı tıklayarak ya da sesle ver. Yerleşik Whisper ile konuş, bir kez indirmen yeter, sunucu gerekmez. Ya da kendi anahtarınla [Gemini Live](docs/windows-control.md#talk-through-gemini-live) dinleyip yanıtlasın. Hiç dokunmadan başlamak için "Hey Nose" de, kayıtlı adımları tek cümleyle çalıştır, son işlemi "geri al" ile topla, araştırma yanıtlarını not olarak sakla.
 
 Fareyi oynattığında Nosedive bekleyen işlemi bırakır. Yan yana çalışmak istersen **Birlikte çalış** seçeneğini aç. [Bütün komutlar ve ayarlar](docs/windows-control.md#live-mode).
 
@@ -62,8 +64,8 @@ Görev sürerken Nosedive'ı ekranın üstüne sabitle. Oradan yaz ya da mikrofo
 | **Sen konuşurken yapar** | Canlı mod bütün bilgisayarda ya da tek pencerede basar, yazar, kaydırır, uygulama açar ve internette araştırır. |
 | **Onaylı görev çalıştırır** | En fazla altı pencere, her birinde altı işlem. Görevde her işlem ayrı onay ister. |
 | **Türkçe ve İngilizce anlar** | Yerel kurallar günlük komutları model ve hesap olmadan işler. |
-| **İstediğin modelle sohbet eder** | Ollama ile yerel modeller, istersen ChatGPT, Claude, DeepSeek ve MiMo. |
-| **Dinler ve konuşur** | Her pencerede bas konuş tuşu, konuşarak söz kesme. Yerel Whisper veya istersen bulut sesi. |
+| **İstediğin modelle sohbet eder** | Ollama ile yerel modeller, istersen ChatGPT, Claude, Gemini, DeepSeek ve MiMo. Anahtarları [`.env` dosyasından](docs/connections.md#saved-keys) da alır. |
+| **Dinler ve konuşur** | Her pencerede bas konuş tuşu, konuşarak söz kesme. İnternetsiz çalışan yerleşik Whisper veya istersen bulut sesi. |
 | **Ekibi vardır** | Nose, Dash, Pip, Sage, Poppy, Echo ve kendi tasarladığın botlar. Her birinin notları ve takvimi ayrıdır. |
 | **Başka araçlara bağlanır** | Örnek veriyle önizleme sunan MCP sunucusu, USB ile Android uygulaması ve küçük bir VPS işçisi. |
 

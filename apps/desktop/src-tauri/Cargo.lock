@@ -2218,7 +2218,7 @@ dependencies = [
 
 [[package]]
 name = "nosedive-brain"
-version = "0.3.1"
+version = "0.4.0"
 dependencies = [
  "nosedive-core",
  "nosedive-safety",
@@ -2228,7 +2228,7 @@ dependencies = [
 
 [[package]]
 name = "nosedive-core"
-version = "0.3.1"
+version = "0.4.0"
 dependencies = [
  "serde",
  "url",
@@ -2236,7 +2236,7 @@ dependencies = [
 
 [[package]]
 name = "nosedive-desktop"
-version = "0.3.1"
+version = "0.4.0"
 dependencies = [
  "base64 0.23.1",
  "image",
@@ -2261,7 +2261,7 @@ dependencies = [
 
 [[package]]
 name = "nosedive-safety"
-version = "0.3.1"
+version = "0.4.0"
 dependencies = [
  "nosedive-core",
  "serde",

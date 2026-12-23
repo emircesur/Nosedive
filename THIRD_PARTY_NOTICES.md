@@ -24,6 +24,8 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
+The desktop app contains [whisper.cpp](https://github.com/ggml-org/whisper.cpp) with ggml, through the [whisper-rs](https://crates.io/crates/whisper-rs) crates (Unlicense). It is under the MIT license with the same text as above, Copyright (c) 2023-2024 The ggml authors. Speech models are not part of the download. They are Whisper models by OpenAI, released under the MIT license, converted by the whisper.cpp project.
+
 The following projects informed the design. No brand assets from these projects are included.
 
 * [Freefall](https://github.com/walidboulanouar/freefall/blob/67d3757/LICENSE) · MIT · Copyright (c) 2026 Freefall contributors
