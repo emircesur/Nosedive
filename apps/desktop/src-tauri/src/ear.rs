@@ -182,7 +182,23 @@ pub fn hear(samples: &[i16], language: &str) -> Result<String> {
     if !(1600..=16_000 * 30).contains(&samples.len()) {
         return Err("duration");
     }
-    engine::hear(&installed().ok_or("nomodel")?.1, samples, language)
+    let path = installed().ok_or("nomodel")?.1;
+    if silent(samples) {
+        return Ok(String::new());
+    }
+    engine::hear(&path, samples, language)
+}
+/// The model writes made-up sentences for silence, so nothing that quiet reaches it.
+fn silent(samples: &[i16]) -> bool {
+    let loudest = samples
+        .chunks(1600)
+        .map(|part| {
+            let power: f64 = part.iter().map(|&s| f64::from(s) * f64::from(s)).sum();
+            (power / part.len() as f64).sqrt()
+        })
+        .fold(0.0, f64::max);
+    // About -54 dB. Even a whisper close to a quiet microphone is louder.
+    loudest < 65.0
 }
 
 #[cfg(feature = "whisper")]
@@ -255,7 +271,9 @@ mod engine {
             state.full(params, &audio).map_err(|_| "whisper")?;
             let mut text = String::new();
             for i in 0..state.full_n_segments() {
-                if let Some(part) = state.get_segment(i)
+                let part = state.get_segment(i);
+                // Fans and clicks also turn into words that nobody said.
+                if let Some(part) = part.filter(|p| p.no_speech_probability() < 0.8)
                     && let Ok(part) = part.to_str_lossy()
                 {
                     text.push_str(&part);
@@ -296,6 +314,10 @@ mod tests {
         assert_eq!(receive(&b"abd"[..], &to, &model, &|_| {}), Err("checksum"));
         fs::remove_file(to).unwrap();
         assert_eq!(hear(&[0; 10], "tr"), Err("duration"));
+        assert!(silent(&[0; 16_000]) && silent(&[20; 16_000]));
+        let mut word = vec![0; 16_000];
+        word[8000..9600].fill(400);
+        assert!(!silent(&word));
     }
     /// A Windows voice says a sentence and the downloaded model has to write it down.
     #[cfg(all(windows, feature = "whisper"))]
@@ -324,11 +346,23 @@ mod tests {
                     samples.len() as f64 / 16000.0,
                     start.elapsed()
                 );
+                // The build runner has few and slow cores. Unoptimized code needs 20 seconds.
+                assert!(start.elapsed().as_secs() < 8 || round == 0, "too slow");
                 let text = text.to_lowercase();
                 assert!(expected.iter().all(|w| text.contains(w)), "{text}");
             }
         }
-        let silence = engine::hear(&path, &vec![0; 32000], "tr").unwrap();
-        eprintln!("silence: {silence:?}");
+        // Steady hiss, as from a fan, must not become a command.
+        let mut seed = 7_u32;
+        let hiss: Vec<i16> = (0..48_000)
+            .map(|_| {
+                seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+                ((seed >> 16) as i32 % 600 - 300) as i16
+            })
+            .collect();
+        assert!(!silent(&hiss));
+        let text = engine::hear(&path, &hiss, "tr").unwrap();
+        eprintln!("hiss: {text:?}");
+        assert!(text.is_empty(), "{text}");
     }
 }

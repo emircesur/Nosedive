@@ -2156,10 +2156,7 @@ pub(super) fn test_worker<'a>(
 pub(super) fn test_turn(worker: &mut Worker<'_>) {
     let (text, turn) = worker.session.next(Duration::ZERO).unwrap().unwrap();
     let event = match worker.sentence(turn, &text) {
-        Ok(Some(mut what)) => {
-            what["state"] = json!("done");
-            what
-        }
+        Ok(Some(what)) => return worker.finished(what).unwrap(),
         Ok(None) => return,
         Err(reason) => json!({"state":"failed","reason":reason}),
     };

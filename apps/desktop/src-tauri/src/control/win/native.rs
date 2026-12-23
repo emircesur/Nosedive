@@ -570,12 +570,14 @@ fn live_session() {
     assert_eq!((count("task"), count("note")), (3, 1), "{log:?}");
     assert!(
         log.iter()
-            .all(|e| e["state"] != "done" || e["action"] == "task" || e["spent"].is_object())
+            .all(|e| e["state"] != "done" || e["spent"].is_object())
     );
     thread::sleep(Duration::from_millis(150));
     assert_eq!(CLICKS.load(Ordering::SeqCst), 1);
     assert!(edit_value(&ui).contains("selam"), "{}", edit_value(&ui));
     CLICKS.store(0, Ordering::SeqCst);
+    // SAFETY: a press renames the fixture's button.
+    unsafe { SetWindowTextW(ui.button, w!("Nosedive test button")) };
     let log = live(&ui, &rules("now"), &["Nosedive test button nerede"]);
     assert_eq!(last(&log), ("done", ""), "{log:?}");
     assert_eq!(CLICKS.load(Ordering::SeqCst), 0, "showing must not press");
