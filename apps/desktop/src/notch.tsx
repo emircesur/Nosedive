@@ -31,6 +31,18 @@ export type Bar = {
   /** Replaces the usual button text. */
   talkLabel?: string;
 };
+/** What the small strip needs to take a typed command. */
+export type Quick = {
+  text: string;
+  set: (text: string) => void;
+  send: () => void;
+  placeholder: string;
+  /** Nothing can be typed until this ends. */
+  pending?: boolean;
+  /** Something is running that `stop` ends. More words are welcome. */
+  running?: boolean;
+  stop?: () => void;
+};
 export type Tab = { label: string; on: boolean; pick: () => void };
 
 /** Hold to talk. A short tap keeps listening until the next tap. */
@@ -106,16 +118,85 @@ function Meter({ level, still }: { level: Level; still: boolean }) {
     </span>
   );
 }
+/** Typing without opening the strip. The arrow up brings the last commands back. */
+function QuickInput({ quick, tr }: { quick: Quick; tr: boolean }) {
+  const past = useRef<string[]>([]);
+  const at = useRef(0);
+  const { text, set, pending } = quick;
+  function send() {
+    if (!text.trim() || pending) return;
+    past.current = [text, ...past.current.filter((old) => old !== text)].slice(
+      0,
+      20,
+    );
+    at.current = 0;
+    quick.send();
+  }
+  function recall(step: number) {
+    const next = Math.max(0, Math.min(past.current.length, at.current + step));
+    if (next === at.current) return;
+    at.current = next;
+    set(next ? past.current[next - 1] : "");
+  }
+  return (
+    <form
+      className="quick"
+      onSubmit={(e) => {
+        e.preventDefault();
+        send();
+      }}
+    >
+      <input
+        autoFocus
+        autoComplete="off"
+        spellCheck="false"
+        maxLength={500}
+        value={text}
+        disabled={pending}
+        aria-label={tr ? "Komut yaz" : "Type a command"}
+        placeholder={quick.placeholder}
+        onChange={(e) => {
+          at.current = 0;
+          set(e.target.value);
+        }}
+        onKeyDown={(e) => {
+          if (e.key !== "ArrowUp" && e.key !== "ArrowDown") return;
+          e.preventDefault();
+          recall(e.key === "ArrowUp" ? 1 : -1);
+        }}
+      />
+      {pending || (quick.running && !text.trim()) ? (
+        <button
+          type="button"
+          className="submit"
+          aria-label={tr ? "Durdur" : "Stop"}
+          onClick={quick.stop}
+        >
+          <Square size={12} fill="currentColor" />
+        </button>
+      ) : (
+        !!text.trim() && (
+          <button className="submit" aria-label={tr ? "Gönder" : "Send"}>
+            <ArrowUp size={16} />
+          </button>
+        )
+      )}
+    </form>
+  );
+}
 export function Notch({
   bar,
   state,
   title,
   busy = false,
   force = false,
+  quick,
   tabs,
   children,
 }: {
   bar: Bar;
+  /** Lets the small strip take text. */
+  quick?: Quick;
   state: string;
   title: string;
   /** A desktop step is running, so dictation waits. */
@@ -134,17 +215,20 @@ export function Notch({
     : tr
       ? "Paneli aç"
       : "Expand";
+  const small = !open && quick;
   return (
-    <section className="notch" data-open={open}>
+    <section className="notch" data-open={open} data-quick={!!small}>
       <div className="notchBar">
         <button
           className="notchTitle"
           aria-expanded={open}
+          title={small ? title : undefined}
           onClick={() => bar.unfold(!open)}
         >
           <Avatar role={bar.role} state={state} />
           <span role="status">{title}</span>
         </button>
+        {small && <QuickInput quick={small} tr={tr} />}
         <Talk bar={bar} disabled={busy} />
         <button
           className="icon"
@@ -155,14 +239,16 @@ export function Notch({
         >
           {open ? <ChevronUp size={17} /> : <ChevronDown size={17} />}
         </button>
-        <button
-          className="icon exitNotch"
-          title={tr ? "Tam pencereye dön" : "Back to full window"}
-          aria-label={tr ? "Tam pencereye dön" : "Back to full window"}
-          onClick={bar.exit}
-        >
-          <Maximize2 size={15} />
-        </button>
+        {!small && (
+          <button
+            className="icon exitNotch"
+            title={tr ? "Tam pencereye dön" : "Back to full window"}
+            aria-label={tr ? "Tam pencereye dön" : "Back to full window"}
+            onClick={bar.exit}
+          >
+            <Maximize2 size={15} />
+          </button>
+        )}
       </div>
       {open && (
         <div className="notchBody">
@@ -235,7 +321,24 @@ export function NotchChat({
   const follow = useFollow(box, answer, state, question);
   const failed = state === "error";
   return (
-    <Notch bar={bar} state={state} title={status} tabs={tabs}>
+    <Notch
+      bar={bar}
+      state={state}
+      title={status}
+      tabs={tabs}
+      quick={{
+        text,
+        set: setText,
+        // The answer needs the room of the open strip.
+        send: () => {
+          bar.unfold(true);
+          send();
+        },
+        placeholder: pending ? status : placeholder,
+        pending,
+        stop,
+      }}
+    >
       {(question || answer) && !bar.notice && (
         <div
           className="notchText"

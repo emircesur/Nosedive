@@ -45,7 +45,7 @@ window.addEventListener("DOMContentLoaded", async ()=>{
     await click("header .icon");
     await click(".tabs button:nth-child(2)");
     const select=await until("select");
-    if(select.options.length!==6) throw Error("API destinations");
+    if(select.options.length!==7) throw Error("API destinations");
     const secret=get("input[type=password]");
     secret.value="example";
     select.value="mimo-ams";
@@ -106,7 +106,7 @@ window.addEventListener("DOMContentLoaded", async ()=>{
     await click(".tabs button:nth-child(4)");
     const options=await until(".soundSettings");
     if(options.querySelectorAll("select").length<3)throw Error("missing speech options");
-    await window.__TAURI_INTERNALS__.invoke("edge_pet",{visible:true});
+    await window.__TAURI_INTERNALS__.invoke("note_show",{text:"Stokta yok:\n- Yedikuleli Mansur",tr:true});
     return;
   }catch(e){stage=String(e.message||e)}
   await window.__TAURI_INTERNALS__.invoke("report",{stage});
@@ -121,11 +121,16 @@ fn hidden_webview() {
     let app = tauri::Builder::default()
         .any_thread()
         .manage(Mutex::new(InstantCommands::default()))
+        .manage(note::Note::default())
         .invoke_handler(tauri::generate_handler![
             preview,
             report,
             profile,
             pet::edge_pet,
+            note::note_show,
+            note::note_text,
+            note::note_fit,
+            note::note_close,
             control::supports_live
         ])
         .setup(|app| {

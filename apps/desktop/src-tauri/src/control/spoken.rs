@@ -1524,6 +1524,8 @@ pub enum Move {
     Act(Intent, Option<usize>, bool),
     Wait,
     Ask(String),
+    /// Something to read, shown on a card while the work goes on.
+    Note(String),
     Finish(String),
 }
 pub fn step(raw: &Value, said: &str, controls: &[Value], sight: Option<&Sight>) -> Result<Move> {
@@ -1537,6 +1539,7 @@ pub fn step(raw: &Value, said: &str, controls: &[Value], sight: Option<&Sight>) 
     Ok(match raw["do"].as_str().ok_or("invalid")? {
         "finish" => Move::Finish(short()),
         "ask" if !text.is_empty() => Move::Ask(short()),
+        "note" if !text.is_empty() => Move::Note(short()),
         "wait" => Move::Wait,
         "search" if usable => {
             let id = raw["id"].as_u64().unwrap_or(0) as usize;
@@ -1574,6 +1577,25 @@ pub fn step(raw: &Value, said: &str, controls: &[Value], sight: Option<&Sight>) 
         },
         _ => return Err("invalid"),
     })
+}
+
+/// Most steps that may follow one answer without a new look.
+const AHEAD: usize = 4;
+/// Steps the model is already sure about, such as the other fields of a form. Only listed
+/// controls count, and the first one that does not fit ends the list.
+pub fn ahead(raw: &Value, said: &str, controls: &[Value]) -> Vec<(Intent, usize, bool)> {
+    let steps = raw["then"].as_array().into_iter().flatten().take(AHEAD);
+    steps
+        .map_while(|s| {
+            if !matches!(s["do"].as_str(), Some("press" | "type")) || !s["id"].is_u64() {
+                return None;
+            }
+            match step(s, said, controls, None) {
+                Ok(Move::Act(intent, Some(i), own)) => Some((intent, i, own)),
+                _ => None,
+            }
+        })
+        .collect()
 }
 
 /// One step while reading the web. It can follow a listed link, read on or finish.
@@ -2060,6 +2082,43 @@ mod tests {
         }
     }
     #[test]
+    fn steps_ahead_only_use_listed_controls() {
+        let c = [
+            json!({"kind":"edit","label":"Ad"}),
+            json!({"kind":"edit","label":"Şehir"}),
+            json!({"kind":"button","label":"Kaydet"}),
+        ];
+        let found = |then: Value| {
+            ahead(
+                &json!({"do":"type","then":then}),
+                "adı Elif, şehri Van yap ve kaydet",
+                &c,
+            )
+        };
+        let city = json!({"do":"type","id":2,"text":"Van"});
+        let save = json!({"do":"press","id":3,"text":""});
+        let row = found(json!([city, save]));
+        assert_eq!(row.len(), 2);
+        assert_eq!((row[0].1, row[0].2), (1, false));
+        assert_eq!(row[1], (press("Kaydet").unwrap(), 2, false));
+        // Made-up text keeps its mark, so it is asked about as usual.
+        assert!(found(json!([{"do":"type","id":1,"text":"Merhaba"}]))[0].2);
+        for bad in [
+            json!({"do":"type","id":0,"text":"Van"}),
+            json!({"do":"press","id":9,"text":""}),
+            json!({"do":"press","id":1,"text":""}),
+            json!({"do":"click","id":3,"text":"Kaydet","x":5,"y":5}),
+            json!({"do":"open","id":0,"text":"cmd"}),
+            json!({"do":"press","text":"Kaydet"}),
+            json!("press"),
+        ] {
+            // Nothing after a step that does not fit is done either.
+            assert_eq!(found(json!([city, bad, save])).len(), 1, "{bad}");
+        }
+        assert_eq!(found(json!(vec![save; 9])).len(), 4);
+        assert!(found(Value::Null).is_empty() && found(json!("x")).is_empty());
+    }
+    #[test]
     fn planned_steps_stay_within_the_window_and_the_rules() {
         let c = [
             json!({"kind":"edit","label":"Ad"}),
@@ -2090,6 +2149,10 @@ mod tests {
         assert_eq!(
             plan(json!({"do":"finish","id":0,"text":"Bitti"})),
             Ok(Move::Finish("Bitti".into()))
+        );
+        assert_eq!(
+            plan(json!({"do":"note","id":0,"text":"- Ad\n- Soyad"})),
+            Ok(Move::Note("- Ad\n- Soyad".into()))
         );
         for bad in [
             json!({"do":"type","id":2,"text":"Elif"}),

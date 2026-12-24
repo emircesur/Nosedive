@@ -9,6 +9,8 @@ import {
   MAX_HISTORY,
   Listener,
   clock,
+  pace,
+  paces,
   deeds,
   echoed,
   liveSetup,
@@ -18,6 +20,7 @@ import {
   wakes,
   type Deed,
   type LiveSetup,
+  type Pace,
   type Routine,
   type Rule,
 } from "./listen.ts";
@@ -25,6 +28,7 @@ import { onDevice, type Mind } from "./mind.ts";
 import { CopyReply, Rich } from "./message";
 import { Routines } from "./routines";
 import { Notch, type Bar, type Tab } from "./notch";
+import { sttProblem, warmEars, writeDown } from "./stt.ts";
 import type { Sound } from "./voice";
 import { Avatar } from "./wave";
 import "./flow.css";
@@ -38,6 +42,7 @@ type Event = {
     | "done"
     | "failed"
     | "reply"
+    | "note"
     | "reading"
     | "yielding"
     | "routine"
@@ -59,12 +64,15 @@ type Event = {
   sources?: { title: string; url: string }[];
   able?: boolean;
   on?: boolean;
+  /** Milliseconds for looking at the window, for the model and for waiting. */
+  spent?: { look: number; model: number; wait: number };
 };
 type Line = {
   id: number;
   kind: "done" | "failed" | "reply" | "answer";
   text: string;
   sources?: Event["sources"];
+  spent?: string;
 };
 
 const deed: Record<string, [string, string]> = {
@@ -271,10 +279,6 @@ const reasons: Record<string, [string, string]> = {
     "Önde bir pencere yok. Önce bir uygulama aç.",
     "No window is in front. Open an app first.",
   ],
-  voice: [
-    "Sesi yazıya çeviremedim. Yazarak sürdürebilirsin.",
-    "Could not transcribe. You can keep typing.",
-  ],
   mic: ["Mikrofon açılamadı.", "Could not open the microphone."],
   budget: [
     "Bulut sesi için belirlediğin süre doldu. Mikrofon kapandı.",
@@ -332,7 +336,8 @@ export function Flow({
   /** Set when the phrase was heard outside a session. */
   woken: { id: number; rest: string } | null;
   onActive: (active: boolean) => void;
-  onDock: () => void;
+  /** Whether the strip opens or stays small. */
+  onDock: (open: boolean) => void;
 }) {
   const say = (pair?: [string, string]) => pair?.[tr ? 0 : 1] ?? "";
   const [setup, configure] = useState(() =>
@@ -379,10 +384,50 @@ export function Flow({
     configure(value);
     localStorage.liveSetup = JSON.stringify(value);
   }
-  function add(kind: Line["kind"], text: string, sources?: Line["sources"]) {
+  function add(
+    kind: Line["kind"],
+    text: string,
+    sources?: Line["sources"],
+    spent?: string,
+  ) {
     write((old) =>
-      [{ id: ++serial.current, kind, text, sources }, ...old].slice(0, 4),
+      [{ id: ++serial.current, kind, text, sources, spent }, ...old].slice(
+        0,
+        4,
+      ),
     );
+  }
+  /** Where the time of one action went, so slowness has a name. */
+  function took(t: Event["spent"]) {
+    if (!t || t.look + t.model + t.wait < 300) return undefined;
+    const part = (ms: number, tr1: string, en: string) =>
+      ms < 100
+        ? ""
+        : (ms / 1000).toFixed(1).replace(".", tr ? "," : ".") +
+          (tr ? " sn " + tr1 : " s " + en);
+    return [
+      part(t.model, "model", "model"),
+      part(t.look, "ekrana bakma", "looking"),
+      part(t.wait, "bekleme", "waiting"),
+    ]
+      .filter(Boolean)
+      .join(" · ");
+  }
+  const docked = useRef(bar);
+  docked.current = bar;
+  const carded = useRef(setup.card);
+  carded.current = setup.card;
+  /** Shows a text on the screen when this view has no room for it. */
+  function pin(text: string, always = false) {
+    const small = !!docked.current && !docked.current.open;
+    if (!text.trim() || (!always && !small)) return;
+    if (!carded.current) {
+      if (small) docked.current?.unfold(true);
+      return;
+    }
+    void invoke("note_show", { text, tr }).catch(() => {
+      docked.current?.unfold(true);
+    });
   }
   function log(did: string, result: string) {
     if (!keep.current) return;
@@ -457,7 +502,7 @@ export function Flow({
       return;
     }
     if (e.state === "done") {
-      add("done", named(e));
+      add("done", named(e), undefined, took(e.spent));
       log(named(e), "ok");
       show(null);
       flash("done", named(e));
@@ -482,8 +527,13 @@ export function Flow({
       several.current = false;
       if (e.reason !== "cancelled") flash("error", why);
       tell({ error: why });
+    } else if (e.state === "note") {
+      // The task goes on, so nothing else changes.
+      add("reply", e.text ?? "");
+      pin(e.text ?? "", true);
     } else if (e.state === "reply" || e.state === "answer") {
       add(e.state, e.text ?? "", e.sources);
+      pin(e.text ?? "");
       if (e.state === "answer") log(say(deed.research), "ok");
       if (!tell({ result: e.text ?? "" })) read(e.text ?? "");
       show(null);
@@ -520,6 +570,7 @@ export function Flow({
     hear("");
     mute(false);
     began(Date.now());
+    void invoke("note_close").catch(() => {});
     first.current = say;
     awake.current = Date.now() + AWAKE;
     if (from === "pick") enter("picking");
@@ -553,7 +604,7 @@ export function Flow({
         from,
         progress,
       });
-      if (setup.dock) onDock();
+      if (setup.dock) onDock(!setup.card);
     } catch (reason) {
       if (run.current === mine)
         receive({ state: "stopped", reason: String(reason) });
@@ -600,9 +651,14 @@ export function Flow({
     );
   }
 
+  /** The first letter opens the connection to the model. */
+  function enterText(value: string) {
+    if (value && !text) void invoke("session_warm").catch(() => {});
+    type(value);
+  }
   const listening = stage === "on" && voice && !muted;
   const live1 = setup.ear === "gemini";
-  const cloud = live1 || audio.cfg.stt === "cloud";
+  const cloud = live1 || audio.cfg.stt !== "local";
   const sound = useRef(audio);
   sound.current = audio;
   const submitted = useRef(submit);
@@ -756,6 +812,7 @@ export function Flow({
 
   useEffect(() => {
     if (!listening) return;
+    if (!live1) warmEars(sound.current.cfg.stt);
     const task = new AbortController();
     const ear = new Listener();
     let queue = Promise.resolve();
@@ -785,6 +842,8 @@ export function Flow({
           detect(true);
           // Speaking pauses a countdown and ends a spoken reply.
           hold(true);
+          void invoke("session_warm").catch(() => {});
+          if (!live1) warmEars(sound.current.cfg.stt);
           gemini?.hush();
           if (sound.current.talk) sound.current.stop();
           return;
@@ -803,9 +862,10 @@ export function Flow({
         transcribe(true);
         queue = queue.then(async () => {
           try {
-            const words = await invoke<string>(
-              cloud ? "cloud_transcribe" : "transcribe",
-              { samples, language: tr ? "tr" : "en" },
+            const words = await writeDown(
+              samples,
+              tr ? "tr" : "en",
+              sound.current.cfg.stt,
             ).catch((reason) => {
               if (reason === "empty") return "";
               throw reason;
@@ -819,10 +879,10 @@ export function Flow({
             )
               hold(false);
             else hearWords.current(words);
-          } catch {
+          } catch (reason) {
             if (task.signal.aborted) return;
             hold(false);
-            notify(say(reasons.voice));
+            notify(sttProblem(reason, tr));
           } finally {
             transcribe(false);
           }
@@ -1020,7 +1080,8 @@ export function Flow({
       | "voice"
       | "notes"
       | "look"
-      | "pointer",
+      | "pointer"
+      | "card",
     label: string,
   ) => (
     <label className="setting" key={key}>
@@ -1110,6 +1171,12 @@ export function Flow({
           tr
             ? "Yeşil imleç: ne yaptığını ekranda göster"
             : "Green pointer: show on the screen what it does",
+        )}
+        {check(
+          "card",
+          tr
+            ? "Not kartı: yanıtları sayfanın boş bir yerinde göster"
+            : "Note card: show answers on an empty part of the page",
         )}
         {check(
           "dock",
@@ -1265,6 +1332,36 @@ export function Flow({
           onChange={(e) => wake.set(e.target.checked)}
         />
       </label>
+      <label className="setting">
+        {tr ? "Hız" : "Pace"}
+        <select
+          value={pace(setup)}
+          onChange={(e) => {
+            const next = e.target.value as Pace;
+            if (next !== "own") change(paces[next]);
+          }}
+        >
+          <option value="calm">
+            {tr ? "Sakin · 3 saniye bekler" : "Calm · waits 3 s"}
+          </option>
+          <option value="normal">
+            {tr ? "Normal · 1 saniye bekler" : "Normal · waits 1 s"}
+          </option>
+          <option value="fast">
+            {tr ? "Hızlı · beklemeden yapar" : "Fast · does not wait"}
+          </option>
+          {pace(setup) === "own" && (
+            <option value="own">
+              {tr ? "Kendi ayarım" : "My own setting"}
+            </option>
+          )}
+        </select>
+      </label>
+      <p>
+        {tr
+          ? "Basma, yazma ve açma için geçerli. Silme ve ödeme her hızda sorar."
+          : "For pressing, typing and opening. Deleting and paying ask at any pace."}
+      </p>
       {pick("ear", tr ? "Dinleme ve konuşma" : "Listening and speaking", [
         ["app", tr ? "Ses ayarımdaki gibi" : "As in my voice settings"],
         ["gemini", "Gemini Live (Google)"],
@@ -1287,13 +1384,20 @@ export function Flow({
               value={audio.google}
               onChange={(e) => audio.setGoogle(e.target.value)}
             />
+            <button
+              className="small"
+              disabled={!audio.google.trim()}
+              onClick={() => void audio.keepGoogle()}
+            >
+              {audio.kept ? (tr ? "Saklandı" : "Saved") : tr ? "Sakla" : "Save"}
+            </button>
           </div>
           <p>
             {tr
-              ? "Mikrofon sesi Google'a gider ve ücreti olabilir. Ekranın gitmez. Gemini duyar ve konuşur, işi alttaki model yapar. Anahtar uygulama kapanınca silinir. Süre sınırı: " +
+              ? "Mikrofon sesi Google'a gider ve ücreti olabilir. Ekranın gitmez. Gemini duyar ve konuşur, işi alttaki model yapar. Saklamazsan anahtar uygulama kapanınca silinir. Süre sınırı: " +
                 audio.cfg.minutes +
                 " dakika."
-              : "Microphone audio goes to Google and may cost money. Your screen does not. Gemini hears and speaks, the model below does the work. The key is gone when the app closes. Time limit: " +
+              : "Microphone audio goes to Google and may cost money. Your screen does not. Gemini hears and speaks, the model below does the work. Unless you save it, the key is gone when the app closes. Time limit: " +
                 audio.cfg.minutes +
                 " minutes."}
           </p>
@@ -1504,6 +1608,7 @@ export function Flow({
               ) : (
                 (line.kind === "done" ? "✓ " : "") + line.text
               )}
+              {line.spent && <small className="spent">{line.spent}</small>}
             </div>
           ))}
         </div>
@@ -1524,7 +1629,7 @@ export function Flow({
             spellCheck="false"
             maxLength={500}
             value={text}
-            onChange={(e) => type(e.target.value)}
+            onChange={(e) => enterText(e.target.value)}
           />
           <button
             className="submit"
@@ -1584,6 +1689,30 @@ export function Flow({
         state={face}
         title={title}
         busy={false}
+        quick={
+          stage === "on"
+            ? {
+                text,
+                set: enterText,
+                send: () => {
+                  submit(text);
+                  type("");
+                },
+                running: !!now,
+                stop: () => void invoke("session_cancel").catch(() => {}),
+                placeholder:
+                  now || busy || speaking
+                    ? title
+                    : listening
+                      ? tr
+                        ? "Söyle ya da yaz"
+                        : "Say or type it"
+                      : tr
+                        ? "Komut yaz"
+                        : "Type a command",
+              }
+            : undefined
+        }
         force={now?.state === "pending" || stage === "picking" || !!note}
         tabs={stage === "off" ? tabs : []}
       >

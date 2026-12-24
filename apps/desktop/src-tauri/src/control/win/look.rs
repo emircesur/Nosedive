@@ -4,7 +4,7 @@ use super::{
     flow::{Place, all_windows},
     *,
 };
-use crate::control::sight::{Area, Sight};
+use crate::control::sight::{Area, Sight, quiet};
 use windows_sys::Win32::Graphics::{Dwm::*, Gdi::*};
 
 fn frame_of(hwnd: HWND) -> Option<Area> {
@@ -72,7 +72,7 @@ fn layers(place: &Place) -> Result<Vec<(Area, bool)>> {
         .ok_or("closed")?;
     let mut out = Vec::new();
     for (i, &hwnd) in all[..=index].iter().enumerate().rev() {
-        if crate::indicator::is(hwnd) {
+        if crate::indicator::is(hwnd) || crate::note::is(hwnd) {
             continue;
         }
         let Some(area) = frame_of(hwnd) else { continue };
@@ -206,4 +206,37 @@ pub(super) fn look(client: &IUIAutomation2, place: &Place) -> Result<Sight> {
         before = after;
     }
     Err("nopicture")
+}
+/// An empty place for a card over this window, away from the mouse and `avoid`.
+pub(super) fn calm(place: &Place, card: (u32, u32), mut avoid: Vec<Area>) -> Option<(i32, i32)> {
+    let mut info = MONITORINFO {
+        cbSize: size_of::<MONITORINFO>() as u32,
+        ..Default::default()
+    };
+    // SAFETY: a writable structure that carries its size.
+    let known = unsafe {
+        let screen = MonitorFromWindow(place.window(), MONITOR_DEFAULTTONEAREST);
+        GetMonitorInfoW(screen, &mut info) != 0
+    };
+    let work = info.rcWork;
+    let work = known.then_some(Area(work.left, work.top, work.right, work.bottom))?;
+    if let Ok(at) = cursor() {
+        avoid.push(Area(at.x - 70, at.y - 50, at.x + 70, at.y + 50));
+    }
+    let window = frame_of(place.window()).and_then(|a| a.shared(work));
+    [window, Some(work)].into_iter().flatten().find_map(|area| {
+        let pixels = crate::indicator::without(|| copy(area)).ok()?;
+        quiet(area, &pixels, card, &avoid)
+    })
+}
+/// The same for the window in front. Nosedive's own windows stay free.
+pub(in crate::control) fn calm_in_front(card: (u32, u32)) -> Option<(i32, i32)> {
+    let own = all_windows()
+        .into_iter()
+        .filter(|&h| {
+            owner(h) == Ok(std::process::id()) && !crate::indicator::is(h) && !crate::note::is(h)
+        })
+        .filter_map(frame_of)
+        .collect();
+    calm(&super::flow::frontmost().ok()?, card, own)
 }

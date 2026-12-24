@@ -42,6 +42,8 @@ def dependency_notices():
     for name, package in sorted(packages.items()):
         base = Path(package["manifest_path"]).parent
         files = [f for f in sorted(base.iterdir()) if f.name.upper().startswith(prefixes)]
+        if name.startswith("whisper-rs-sys "):
+            files.append(base / "whisper.cpp" / "LICENSE")
         if package["license_file"]:
             f = base / package["license_file"]
             if f not in files:

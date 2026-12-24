@@ -238,3 +238,24 @@ main[data-reduce="true"] .countdown {
   overflow: auto;
   scrollbar-width: thin;
 }
+.spent {
+  display: block;
+  font-size: 11.5px;
+  opacity: 0.75;
+}
+.speechModel,
+.micTest {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 7px;
+}
+.speechModel .row {
+  width: 100%;
+  align-items: center;
+}
+.speechModel progress {
+  width: 100%;
+  height: 6px;
+  accent-color: var(--accent, #0aa273);
+}

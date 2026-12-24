@@ -1,6 +1,8 @@
 import { useEffect, useState, useRef } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { en } from "./i18n";
+import { KeepKey } from "./voice";
+import { parsed } from "./store.ts";
 
 const presets = {
   deepseek: ["DeepSeek API", "deepseek-flash", "deepseek-v4-pro"],
@@ -10,6 +12,7 @@ const presets = {
     "claude-haiku-5-5",
     "claude-opus-5-5",
   ],
+  gemini: ["Gemini API", "gemini-flash-latest", "gemini-pro-latest"],
   mimo: ["MiMo API", "mimo-v2.6-flash", "mimo-v2.6-pro", "mimo-v2.5-pro"],
   "mimo-ams": [
     "MiMo Token Plan · AMS",
@@ -33,6 +36,18 @@ const presets = {
 type Id = keyof typeof presets;
 export type Api = { id: Id; model: string };
 export const label = (api: Api) => presets[api.id][0];
+type Saved = { id: string; from: "file" | "env"; fits: boolean };
+/** Connects the service that was used last with a saved key. */
+export async function reconnect(): Promise<Api | null> {
+  const last = parsed<Api | null>(localStorage.savedApi, null);
+  if (!last || !Object.hasOwn(presets, last.id) || !last.model) return null;
+  await invoke("use_key", { provider: last.id, model: last.model, key: "" });
+  return { id: last.id, model: last.model };
+}
+const remember = (api: Api | null) => {
+  if (api) localStorage.savedApi = JSON.stringify(api);
+  else localStorage.removeItem("savedApi");
+};
 
 export function ApiSettings({
   s,
@@ -88,6 +103,19 @@ export function ApiSettings({
     };
   }, [id, all]);
   const field = useRef<HTMLInputElement>(null);
+  const [keep, setKeep] = useState(localStorage.keepKeys === "1");
+  const [saved, setSaved] = useState<Saved[]>([]);
+  const look = () =>
+    void invoke<Saved[]>("keys_saved")
+      .then((found) => setSaved(found ?? []))
+      .catch(() => {});
+  useEffect(() => {
+    look();
+    // The file may have been edited meanwhile.
+    window.addEventListener("focus", look);
+    return () => window.removeEventListener("focus", look);
+  }, []);
+  const ready = saved.find((k) => k.id === id);
   const [failure, fail] = useState(false);
   const [busy, setBusy] = useState(false);
   const plan = id.startsWith("mimo-");
@@ -99,6 +127,7 @@ export function ApiSettings({
     try {
       await invoke("use_model", { provider: id, model: next.trim() });
       write(false);
+      if (ready) remember({ id, model: next.trim() });
       onChange({ id, model: next.trim() });
     } catch {
       pick(connected.model);
@@ -107,14 +136,23 @@ export function ApiSettings({
       setBusy(false);
     }
   }
-  async function save() {
+  /** Without a new key, the saved one is used. */
+  async function save(stored = false) {
     if (busy || !field.current) return;
     setBusy(true);
     fail(false);
-    const key = field.current.value.trim();
+    const key = stored ? "" : field.current.value.trim();
     field.current.value = "";
     try {
-      await invoke("use_key", { provider: id, model: model.trim(), key });
+      if (!key && !stored) throw Error("key");
+      await invoke("use_key", {
+        provider: id,
+        model: model.trim(),
+        key,
+        keep,
+      });
+      remember(stored || keep ? { id, model: model.trim() } : null);
+      look();
       onChange({ id, model: model.trim() });
     } catch {
       fail(true);
@@ -205,7 +243,13 @@ export function ApiSettings({
           ref={field}
           maxLength={1024}
           placeholder={
-            plan ? "tp-… / ttp-…" : id === "anthropic" ? "sk-ant-api…" : "sk-…"
+            plan
+              ? "tp-… / ttp-…"
+              : id === "anthropic"
+                ? "sk-ant-api…"
+                : id === "gemini"
+                  ? "AIza…"
+                  : "sk-…"
           }
           onKeyDown={(e) => {
             if (e.key === "Enter") void save();
@@ -213,12 +257,60 @@ export function ApiSettings({
         />
         <button
           className="small"
-          onClick={save}
+          onClick={() => void save()}
           disabled={busy || !model.trim()}
         >
           {s.use}
         </button>
       </div>
+      <KeepKey tr={tr} on={keep} set={setKeep} />
+      {ready && (
+        <div className="row savedKey">
+          <span role="status">
+            {ready.fits
+              ? ready.from === "file"
+                ? tr
+                  ? "Kayıtlı anahtar var (.env)"
+                  : "A key is saved (.env)"
+                : tr
+                  ? "Anahtar ortam değişkeninde bulundu"
+                  : "Found a key in the environment variables"
+              : tr
+                ? "Kayıtlı anahtar bu servise uymuyor"
+                : "The saved key does not fit this service"}
+          </span>
+          {ready.fits && !connected && (
+            <button
+              className="small"
+              disabled={busy}
+              onClick={() => void save(true)}
+            >
+              {tr ? "Bununla bağlan" : "Connect with it"}
+            </button>
+          )}
+          {ready.from === "file" && (
+            <button
+              className="small"
+              disabled={busy}
+              onClick={async () => {
+                await invoke("key_drop", { provider: id }).catch(() =>
+                  fail(true),
+                );
+                remember(null);
+                look();
+              }}
+            >
+              {tr ? "Kayıttan sil" : "Delete saved key"}
+            </button>
+          )}
+        </div>
+      )}
+      <button
+        className="small"
+        onClick={() => void invoke("keys_edit").catch(() => fail(true))}
+      >
+        {tr ? ".env dosyasını aç" : "Open the .env file"}
+      </button>
       {failure && <aside role="alert">{s.invalidKey}</aside>}
       {active && (
         <div className="row">
@@ -230,6 +322,7 @@ export function ApiSettings({
             onClick={async () => {
               try {
                 await invoke("forget_key");
+                remember(null);
                 onChange(null);
               } catch {
                 fail(true);

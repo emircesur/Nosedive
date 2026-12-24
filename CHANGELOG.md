@@ -1,5 +1,31 @@
 # Changelog
 
+## 0.4.0
+
+Type into the small strip, see answers on a card in the page, and speak without setting anything up.
+
+### New
+
+- **Type while it is small.** The collapsed strip has a text field. Type a command, press Enter, and it stays small while it works. The arrow up brings back your last commands. It opens by itself when something needs your approval.
+- **Note card.** Answers and lists appear on a small card on an empty part of the page, such as the books in your basket that are out of stock. Drag it, or close it with the X. It never takes the focus and stays out of the pictures a model gets.
+- **Whisper inside the app.** One click downloads a speech model, 190 or 574 MB. No server to start, and it works offline. OpenAI and Google Gemini are optional.
+- **Test microphone.** Shows what was heard and how long it took, or what is wrong.
+- **Saved keys.** Keep API keys in a `.env` file on your computer, or let Nosedive read them from environment variables. It then connects by itself at the start. The file is plain text, so saving is off until you tick it.
+- **Gemini as the model.** Use a Google API key for chat, tasks and live mode.
+
+### Faster
+
+- When the next steps are clear, such as filling in a form, the model gives up to four at once instead of being asked before each one. Your approval settings still apply to every step.
+- A command that turns out to be a task starts right away. Before, the model was asked twice before the first click.
+- Pressing and typing wait one second instead of two. **Pace** on the start page sets it to three, one or none. If you changed your live settings before, yours stay.
+- The connection to the model opens while you are still speaking or typing.
+- The open strip shows where the time of each step went: the model, looking at the screen or waiting.
+
+### Better
+
+- If Windows has no voice for your language, Nosedive says so and opens the page where you can add one. Before, reading aloud could fail without a reason.
+- Problems with dictation name their cause: no model, no key, an empty balance or no connection.
+
 ## 0.3.1
 
 See what Nosedive does while it does it, search inside pages with one sentence and talk through Gemini Live.

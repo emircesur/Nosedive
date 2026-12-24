@@ -151,6 +151,8 @@ export type LiveSetup = {
   look: boolean;
   /** The green pointer that shows what happens on the screen. */
   pointer: boolean;
+  /** Answers and lists on a small card on the screen. */
+  card: boolean;
   /** Who listens and speaks: this app's own speech settings or Gemini Live. */
   ear: "app" | "gemini";
   gemini: GeminiModel;
@@ -162,7 +164,7 @@ export const liveDefaults: LiveSetup = {
   medium: "countdown",
   high: "ask",
   research: "now",
-  seconds: 2,
+  seconds: 1,
   engine: "duckduckgo",
   together: false,
   history: false,
@@ -171,6 +173,7 @@ export const liveDefaults: LiveSetup = {
   notes: false,
   look: true,
   pointer: true,
+  card: true,
   ear: "app",
   gemini: GEMINI_MODELS[0],
   apps: [],
@@ -203,6 +206,7 @@ export function liveSetup(raw: unknown): LiveSetup {
     notes: saved.notes === true,
     look: saved.look !== false,
     pointer: saved.pointer !== false,
+    card: saved.card !== false,
     ear: one(saved.ear, ["app", "gemini"] as const, d.ear),
     gemini: one(saved.gemini, GEMINI_MODELS, d.gemini),
     apps: (Array.isArray(saved.apps) ? saved.apps : [])
@@ -214,6 +218,25 @@ export function liveSetup(raw: unknown): LiveSetup {
       .slice(0, 50),
   };
 }
+
+/** The one choice most people need: how long to wait before ordinary actions. */
+export type Pace = "calm" | "normal" | "fast" | "own";
+export const paces: Record<
+  Exclude<Pace, "own">,
+  Pick<LiveSetup, "medium" | "seconds">
+> = {
+  calm: { medium: "countdown", seconds: 3 },
+  normal: { medium: "countdown", seconds: 1 },
+  fast: { medium: "now", seconds: 1 },
+};
+export const pace = (setup: LiveSetup): Pace =>
+  setup.medium === "now"
+    ? "fast"
+    : setup.medium === "countdown" && setup.seconds === 1
+      ? "normal"
+      : setup.medium === "countdown" && setup.seconds === 3
+        ? "calm"
+        : "own";
 
 export type Routine = { name: string; steps: string[] };
 export const MAX_ROUTINES = 20;

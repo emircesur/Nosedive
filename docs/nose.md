@@ -22,9 +22,9 @@ Choose Off, Answers or Answers & actions at first launch or in **Settings → Vo
 
 | Use | Local | Optional network |
 | --- | --- | --- |
-| Dictation | whisper.cpp on port 8178 | OpenAI gpt-transcribe |
+| Dictation | [Built-in Whisper](connections.md#voice), or your own server on port 8178 | OpenAI gpt-transcribe or Google Gemini |
 | Read aloud | Windows installed voices or Kokoro-FastAPI, WAV at 127.0.0.1:8880 | OpenAI Realtime mini, receive-only audio |
-| Live voice | Local Whisper, the chat model you connected and Windows or Kokoro, alternating turns | OpenAI Live, Realtime or Gemini Live 1 |
+| Live voice | The dictation choice above, the chat model you connected and Windows or Kokoro, alternating turns | OpenAI Live, Realtime or Gemini Live 1 |
 | Android | On-device recognition on Android 12+ with a compatible engine, installed offline speech voices | Optional system provider, which may process voice or text remotely |
 
 Connect a chat model, allow the microphone, and pick a local speech engine to use this voice chat. With a cloud model your words go to it as text. With Ollama the call stays on this computer. Start it in **Nose**. Local mode waits for about half a second of quiet, then transcribes and speaks a reply. Start talking to stop a reply, or turn that off before the call. Headphones help, since loud speakers can interrupt it too. Noise and missing language packs can affect detection. Kokoro presets here are English. Check the language of installed Windows voices before use.

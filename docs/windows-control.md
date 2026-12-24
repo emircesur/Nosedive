@@ -78,16 +78,24 @@ Turkish works the same way: "aşağı in", "Ara'ya bas", "Arama alanına Elif ya
 
 A second pointer shows what live mode is doing. It rests beside your mouse, flies to the control it is about to use and sends out a ring when it clicks. The words under it are the same as in the strip. It never takes the focus and your mouse passes through it, so it has no stop button of its own: press **Escape twice** or say "stop". Windows 10 version 2004 and later leave it out of screenshots, recordings and the pictures a model gets. On older versions it hides for a moment while a picture is taken. With reduced motion it does not fly, shake or shimmer. Turn it off with **Green pointer** under **Approval settings**.
 
+### The small strip
+
+While live mode runs, the strip at the top stays small: a text field, the microphone and an arrow. Click into it and type a command, or press the arrow up for the last ones. The empty field shows what is happening, and the square stops the current step. When something needs your approval, the strip opens by itself.
+
+### Note card
+
+Answers and lists appear on a small dark card on the screen, for example "out of stock: ..." while you look at your basket. It picks an empty part of the page, never takes the focus, and moves aside for a moment when Nosedive has to click something under it. Drag it anywhere or close it with the X. Ask for one with "note down the ones that are out of stock". Turn it off with **Note card** under **Approval settings**, then the strip opens for answers instead. Windows 10 version 2004 and later leave it out of the pictures a model gets.
+
 ### What asks and what does not
 
 | Level | Examples | Default |
 |---|---|---|
 | Low | Scrolling, changing tabs | Runs at once |
-| Medium | Press, type, search, open, Enter, close tab | Runs after a two second countdown |
+| Medium | Press, type, search, open, Enter, close tab | Runs after a one second countdown |
 | High | Labels such as send, sign in or close. Text typed into a terminal. Enter in chat and mail apps | Asks |
 | Delete and pay | Labels such as delete, remove, buy, order or pay. Card fields. Enter in a terminal. "Yes", "OK" or Enter when the window title or the text next to the button is about deleting or paying | **Always asks. No setting changes this** |
 
-The level comes from the name of the real control. What a model says about it can only raise the level, never lower it. A web page can still send a form on Enter or behind a harmless label. A page that hides what a button does can get past these words, so watch the strip. Change the first three levels under **Approval settings**, or give one app its own rule under **Approval per app**. A countdown pauses while you speak. A new sentence replaces the waiting action. 
+The level comes from the name of the real control. What a model says about it can only raise the level, never lower it. A web page can still send a form on Enter or behind a harmless label. A page that hides what a button does can get past these words, so watch the strip. **Pace** on the start page changes the medium level: Calm waits three seconds, Normal one, Fast none. Change the first three levels under **Approval settings**, or give one app its own rule under **Approval per app**. A countdown pauses while you speak. A new sentence replaces the waiting action. 
 
 ### Approve by voice
 
@@ -99,13 +107,13 @@ By default, moving the mouse or pressing a key drops an action that is counting 
 
 ### Tasks
 
-Say what you want done instead of each step: "make the title bold and save the file". With a [connected model](connections.md), Nosedive looks at the window, does one step, looks again and goes on, for up to 15 minutes and 30 steps, or 60 when it works from pictures. Start with "task:" to skip the guess whether one step is enough.
+Say what you want done instead of each step: "make the title bold and save the file". With a [connected model](connections.md), Nosedive looks at the window, does one step, looks again and goes on, for up to 15 minutes and 30 steps, or 60 when it works from pictures. When the next steps are already clear, such as filling in several fields, the model gives up to four at once. Each still follows your approval settings, and Nosedive looks again as soon as the window changes. Start with "task:" to skip the guess whether one step is enough.
 
 Keep talking while it works. "No, the other one", "undo that" or "also add a date" changes the plan without starting over. It may ask you a question. "Cancel" ends the task and moving the mouse during a countdown takes over.
 
 Every step follows your approval settings. Text the model wrote by itself is treated like sending and asks by default. Deleting and paying always ask.
 
-Speed, quality and cost depend on your model. Small ones lose track of long tasks.
+Speed, quality and cost depend on your model. Under each finished step the open strip shows where its time went: the model, looking at the screen or waiting. Small ones lose track of long tasks.
 
 ### Looking at the screen
 
@@ -123,18 +131,18 @@ While you work in an app, hold the pointer over a button and ask "what does this
 
 ### Talk through Gemini Live
 
-By default, live mode hears you through Whisper and speaks with a Windows or Kokoro voice. Under **Listening and speaking** you can choose Gemini Live instead. Enter a Google API key and pick a model. Google decides which keys can use which model, and the names change, so try another one if the connection does not open.
+By default, live mode hears you through [your dictation choice](connections.md#voice) and speaks with a Windows or Kokoro voice. Under **Listening and speaking** you can choose Gemini Live instead. Enter a Google API key and pick a model. Google decides which keys can use which model, and the names change, so try another one if the connection does not open.
 
 Gemini hears you, talks back and passes requests on. The model you connected still looks at the window and does the work, so choose one of those too. Your [approval settings](#what-asks-and-what-does-not) stay the same. Only your own words can answer a question. Something Gemini says or passes on cannot.
 
 - Google receives the microphone audio from the start of the session until you mute or end it, including other voices in the room, and the short results it reads to you. It does not get pictures or the names of controls.
 - The microphone turns off at the time limit from **Voice & motion**, ten minutes by default. After you mute it, the connection stays open for one more minute so that the talk key answers at once.
-- The key stays in memory until you close the app.
+- The key stays in memory until you close the app, unless you [save it](connections.md#saved-keys).
 - "Hey Nose" can still start a session, but Gemini then hears everything until the session ends.
 
 ### Hey Nose
 
-Turn on **Wake up on "Hey Nose"** to start without touching anything. Say "Hey Nose, scroll down" and live mode starts in the window in front. After that you can talk freely for 20 seconds after each command, then it waits for the phrase again. "Stop" always works without it. The microphone stays on while Nosedive runs, also after a restart. Sentences go to your local Whisper server only, and anything without the phrase is dropped. It does not work with cloud transcription.
+Turn on **Wake up on "Hey Nose"** to start without touching anything. Say "Hey Nose, scroll down" and live mode starts in the window in front. After that you can talk freely for 20 seconds after each command, then it waits for the phrase again. "Stop" always works without it. The microphone stays on while Nosedive runs, also after a restart. Sentences go to Whisper on this computer only, and anything without the phrase is dropped. It does not work with cloud transcription.
 
 ### Saved commands
 

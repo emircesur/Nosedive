@@ -7,6 +7,8 @@ import {
   echoed,
   liveDefaults,
   liveSetup,
+  pace,
+  paces,
   phantom,
   routines,
   stopWord,
@@ -71,10 +73,21 @@ test("live settings start careful and repair unknown values", () => {
   });
   assert.equal(s.high, "ask");
   assert.equal(s.low, "now");
-  assert.equal(s.seconds, 2);
+  assert.equal(s.seconds, 1);
   assert.equal(s.together, false);
   assert.equal(s.medium, "now");
   assert.equal(s.history, true);
+});
+test("one choice sets the pace and own values stay", () => {
+  for (const name of ["calm", "normal", "fast"])
+    assert.equal(pace(liveSetup({ ...liveDefaults, ...paces[name] })), name);
+  assert.equal(pace(liveSetup({ medium: "countdown", seconds: 2 })), "own");
+  assert.equal(pace(liveSetup({ medium: "ask" })), "own");
+  // No pace touches what always asks.
+  for (const p of Object.values(paces))
+    assert.deepEqual(Object.keys(p), ["medium", "seconds"]);
+  assert.equal(liveSetup({ card: false }).card, false);
+  assert.equal(liveSetup({}).card, true);
 });
 test("history survives damaged entries and stays short", () => {
   const ok = { time: 1, heard: "a", did: "b", result: "c" };

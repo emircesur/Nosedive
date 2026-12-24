@@ -241,7 +241,7 @@ fn scale_at(point: POINT) -> f32 {
 }
 
 /// Before Windows 10 version 2004, the same setting shows a black box in pictures.
-fn can_exclude() -> bool {
+pub fn can_exclude() -> bool {
     let mut version = windows_sys::Win32::System::SystemInformation::OSVERSIONINFOW {
         dwOSVersionInfoSize: size_of::<windows_sys::Win32::System::SystemInformation::OSVERSIONINFOW>(
         ) as u32,

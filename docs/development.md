@@ -24,7 +24,7 @@ Read the [command reference](commands.md), [safety rules](safety.md), [data flow
 
 ## Build and test
 
-On Ubuntu install `libpipewire-0.3-dev libxcb1-dev libxcb-randr0-dev libxcb-shm0-dev libxcb-xfixes0-dev libclang-dev libgbm-dev libwayland-dev libegl-dev`. Windows requires the MSVC build tools. macOS requires Xcode command line tools.
+On Ubuntu install `libpipewire-0.3-dev libxcb1-dev libxcb-randr0-dev libxcb-shm0-dev libxcb-xfixes0-dev libclang-dev libgbm-dev libwayland-dev libegl-dev`. Windows requires the MSVC build tools. The desktop app also compiles whisper.cpp, which needs CMake. Visual Studio brings one along. To leave it out, build the app with `--no-default-features --features custom-protocol`. macOS requires Xcode command line tools.
 
 ```sh
 cargo build --locked --workspace --release

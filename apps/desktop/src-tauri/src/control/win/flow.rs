@@ -89,6 +89,7 @@ pub(super) fn clean(text: &str, limit: usize) -> String {
     words.chars().take(limit).collect()
 }
 
+#[derive(Clone)]
 pub(super) struct Item {
     pub(super) element: IUIAutomationElement,
     kind: &'static str,
@@ -614,7 +615,7 @@ fn windows_in_order() -> Vec<HWND> {
         .collect()
 }
 /// The window the person is looking at, even when Nosedive itself has the focus.
-fn frontmost() -> Result<Place> {
+pub(super) fn frontmost() -> Result<Place> {
     // SAFETY: only described. `Place` refuses Nosedive, the desktop and protected apps.
     let front = unsafe { GetForegroundWindow() };
     match Place::of(front) {
@@ -780,9 +781,24 @@ pub(super) struct Worker<'a> {
     blocked: &'static str,
     /// The model wrote the text of this step, so it is treated like sending something.
     composed: bool,
+    /// Where the time went since the last finished action.
+    spent: std::cell::Cell<Spent>,
     /// Planned steps for tests, in place of the model.
     #[cfg(test)]
     script: std::cell::RefCell<std::collections::VecDeque<Value>>,
+}
+/// Milliseconds for reading the window, for the model and for countdowns or questions.
+#[derive(Clone, Copy, Default)]
+struct Spent {
+    look: u64,
+    model: u64,
+    wait: u64,
+}
+/// What a task did so far.
+struct Trail {
+    done: Vec<String>,
+    last: String,
+    repeats: usize,
 }
 /// What the last action was, for "undo".
 struct Done {
@@ -810,6 +826,18 @@ pub struct Setup {
 }
 
 impl Worker<'_> {
+    fn count(&self, add: impl FnOnce(&mut Spent)) {
+        let mut spent = self.spent.get();
+        add(&mut spent);
+        self.spent.set(spent);
+    }
+    /// Reports a finished action together with the time it took.
+    fn finished(&self, mut what: Value) -> Result<()> {
+        let t = self.spent.take();
+        what["state"] = json!("done");
+        what["spent"] = json!({"look":t.look,"model":t.model,"wait":t.wait});
+        (self.progress)(what)
+    }
     pub(super) fn here(&self) -> Result<&Place> {
         let place = self.place.as_ref().ok_or(self.blocked)?;
         place.alive()?;
@@ -860,7 +888,8 @@ impl Worker<'_> {
             _ => None,
         });
         (self.progress)(what)?;
-        let mut count = Countdown::new(gate, Instant::now());
+        let asked = Instant::now();
+        let mut count = Countdown::new(gate, asked);
         let at = cursor()?;
         let mut hands = Hands::new((at.x, at.y), input_stamp()?, Instant::now());
         // Answering a question needs the mouse, so only a countdown watches for it.
@@ -879,6 +908,7 @@ impl Worker<'_> {
             thread::sleep(Duration::from_millis(8));
         };
         self.session.settle();
+        self.count(|t| t.wait += asked.elapsed().as_millis() as u64);
         result?;
         self.session.current(turn)
     }
@@ -1191,6 +1221,8 @@ impl Worker<'_> {
         } else {
             vec![p.at]
         };
+        // The note card may lie over the target. It comes back afterwards.
+        let _aside = crate::note::Aside::from(&ends);
         let spot = |(x, y): (i32, i32)| POINT { x, y };
         let ours = || {
             ends.iter()
@@ -1478,7 +1510,7 @@ impl Worker<'_> {
                 self.icon(turn, &name)
             }
             Intent::Desktop(name) => self.icon(turn, &name),
-            Intent::Task(goal) => self.task(turn, &goal),
+            Intent::Task(goal) => self.task(turn, &goal, None),
             Intent::Show(name) => self.show(turn, &name, chosen),
             Intent::Search(text) => self.searching(turn, &text, chosen),
             Intent::Explain { name, english } => self.explain(turn, name, english),
@@ -1659,10 +1691,15 @@ impl Worker<'_> {
         Ok(json!({"action":"show","label":item.label}))
     }
     /// Look, choose one step, do it with its own consent, look again. The person can keep
-    /// talking to change course.
-    fn task(&mut self, turn: u64, goal: &str) -> Result<Value> {
+    /// talking to change course. `first` is a step the model already chose.
+    fn task(
+        &mut self,
+        turn: u64,
+        goal: &str,
+        first: Option<(Intent, Option<Item>)>,
+    ) -> Result<Value> {
         self.session.working(true)?;
-        let result = self.work(turn, goal);
+        let result = self.work(turn, goal, first);
         self.composed = false;
         crate::indicator::set(false);
         self.session.working(false)?;
@@ -1675,18 +1712,73 @@ impl Worker<'_> {
             return Ok(step);
         }
         let brain = self.brain.as_ref().ok_or("nomodel")?;
-        brain.plan_step(data, image, &|| self.session.current(turn))
+        let start = Instant::now();
+        let answer = brain.plan_step(data, image, &|| self.session.current(turn));
+        self.count(|t| t.model += start.elapsed().as_millis() as u64);
+        answer
     }
-    fn work(&mut self, turn: u64, goal: &str) -> Result<()> {
+    /// One planned step. An error ends the task, everything else is in the trail.
+    /// False means that the steps planned after this one no longer fit.
+    fn carry(
+        &mut self,
+        turn: u64,
+        (intent, chosen, own): (Intent, Option<Item>, bool),
+        trail: &mut Trail,
+    ) -> Result<bool> {
+        self.composed = own;
+        let label = chosen.as_ref().map_or(String::new(), |c| c.label.clone());
+        let (what, patience) = match &intent {
+            // Pressing the same arrow a few times is normal, forever is not.
+            Intent::Point(p) => (format!("{} {}", p.touch.name(), p.label), 6),
+            Intent::Combo(c) => (format!("key {}", c.name()), 12),
+            _ => (format!("{intent:?} {label}"), 3),
+        };
+        // The same step again and again means the plan does not work.
+        trail.repeats = if trail.done.last() == Some(&what) {
+            trail.repeats + 1
+        } else {
+            0
+        };
+        if trail.repeats >= patience {
+            return Err("stuck");
+        }
+        match self.perform_here(turn, intent, chosen) {
+            Ok(event) => {
+                self.finished(event)?;
+                trail.last = "done".into();
+                trail.done.push(what);
+                Ok(true)
+            }
+            // Moving the mouse during a countdown hands control back completely.
+            Err(reason @ ("stopped" | "cancelled" | "takeover" | "expired")) => Err(reason),
+            Err("steered") => {
+                trail.last = "the user spoke before this step ran".into();
+                Ok(false)
+            }
+            Err(reason) => {
+                trail.last = format!("{what} failed: {reason}");
+                trail.done.push(what);
+                Ok(false)
+            }
+        }
+    }
+    fn work(&mut self, turn: u64, goal: &str, first: Option<(Intent, Option<Item>)>) -> Result<()> {
         // Work by picture takes more and smaller steps.
         let limit = if self.eyes { 60 } else { 30 };
         let start = Instant::now();
         let mut said: Vec<String> = Vec::new();
-        let mut done: Vec<String> = Vec::new();
-        let mut last = String::from("nothing yet");
-        let mut repeats = 0;
+        let mut trail = Trail {
+            done: Vec::new(),
+            last: String::from("nothing yet"),
+            repeats: 0,
+        };
         let mut mistakes = 0;
-        for step in 1..=limit {
+        if let Some((intent, item)) = first {
+            (self.progress)(json!({"state":"task","title":goal,"step":1,"limit":limit}))?;
+            self.carry(turn, (intent, item, false), &mut trail)?;
+            self.settle(turn)?;
+        }
+        for step in 1 + trail.done.len()..=limit {
             self.session.current(turn)?;
             if start.elapsed() > Duration::from_secs(15 * 60) {
                 return Err("tasklimit");
@@ -1698,10 +1790,9 @@ impl Worker<'_> {
                 {
                     self.composed = false;
                     self.sight = None;
-                    last = match self.perform(turn, intent, None) {
-                        Ok(mut what) => {
-                            what["state"] = json!("done");
-                            (self.progress)(what)?;
+                    trail.last = match self.perform(turn, intent, None) {
+                        Ok(what) => {
+                            self.finished(what)?;
                             format!("the user had this done: {words}")
                         }
                         Err(reason @ ("stopped" | "cancelled")) => return Err(reason),
@@ -1713,8 +1804,9 @@ impl Worker<'_> {
                 said.drain(..old);
             }
             (self.progress)(json!({"state":"task","title":goal,"step":step,"limit":limit}))?;
+            let looking = Instant::now();
             self.follow()?;
-            let (app, name, mut items) = match self.here() {
+            let (app, name, items) = match self.here() {
                 Ok(place) => (
                     place.app.clone(),
                     title(place.window()),
@@ -1724,76 +1816,67 @@ impl Worker<'_> {
             };
             let scene = describe(&items);
             let image = self.see(turn, true)?;
-            let data = json!({"goal":goal,"what_user_said_since":said,"steps_done":done,"last_result":last,"app":app,"window":name,"controls":scene,"screenshot":self.screenshot(),"steps_left":limit-step});
+            self.count(|t| t.look += looking.elapsed().as_millis() as u64);
+            let data = json!({"goal":goal,"what_user_said_since":said,"steps_done":trail.done,"last_result":trail.last,"app":app,"window":name,"controls":scene,"screenshot":self.screenshot(),"steps_left":limit-step});
             let words = format!("{goal} {}", said.join(" "));
-            let next = match self
-                .plan(turn, data, image.as_deref())
-                .and_then(|raw| spoken::step(&raw, &words, &scene, self.sight.as_ref()))
-            {
-                Ok(next) => next,
+            let answer = self.plan(turn, data, image.as_deref()).and_then(|raw| {
+                let next = spoken::step(&raw, &words, &scene, self.sight.as_ref())?;
+                Ok((next, spoken::ahead(&raw, &words, &scene)))
+            });
+            let (next, ahead) = match answer {
+                Ok(found) => found,
                 Err(reason @ ("invalid" | "notfound" | "unknown" | "incomplete" | "covered"))
                     if mistakes < 3 =>
                 {
                     mistakes += 1;
-                    last = spoken::hint(reason, self.sight.is_some());
+                    trail.last = spoken::hint(reason, self.sight.is_some());
                     continue;
                 }
                 Err(reason) => return Err(reason),
             };
-            let (intent, chosen, own) = match next {
+            let first = match next {
                 Move::Finish(text) => {
                     if !text.is_empty() {
+                        self.answer = Some((goal.to_owned(), text.clone(), Vec::new()));
                         (self.progress)(json!({"state":"reply","text":text}))?;
                     }
                     return Ok(());
                 }
+                Move::Note(text) => {
+                    self.answer = Some((goal.to_owned(), text.clone(), Vec::new()));
+                    (self.progress)(json!({"state":"note","text":text}))?;
+                    trail.last = "the note is on the screen".into();
+                    trail.done.push(format!("note: {text}"));
+                    continue;
+                }
                 Move::Ask(text) => {
                     (self.progress)(json!({"state":"reply","text":text}))?;
                     let answer = self.wait_for_advice(turn)?;
-                    last = format!("you asked: {text}. The user answered: {answer}");
+                    trail.last = format!("you asked: {text}. The user answered: {answer}");
                     said.push(answer);
                     continue;
                 }
                 Move::Wait => {
                     self.pause(turn, 1500)?;
-                    last = "waited".into();
+                    trail.last = "waited".into();
                     continue;
                 }
-                Move::Act(intent, i, own) => (intent, i.map(|i| items.swap_remove(i)), own),
+                Move::Act(intent, i, own) => (intent, i.map(|i| items[i].clone()), own),
             };
-            self.composed = own;
-            let label = chosen.as_ref().map_or(String::new(), |c| c.label.clone());
-            let (what, patience) = match &intent {
-                // Pressing the same arrow a few times is normal, forever is not.
-                Intent::Point(p) => (format!("{} {}", p.touch.name(), p.label), 6),
-                Intent::Combo(c) => (format!("key {}", c.name()), 12),
-                _ => (format!("{intent:?} {label}"), 3),
-            };
-            // The same step again and again means the plan does not work.
-            repeats = if done.last() == Some(&what) {
-                repeats + 1
-            } else {
-                0
-            };
-            if repeats >= patience {
-                return Err("stuck");
-            }
-            match self.perform_here(turn, intent, chosen) {
-                Ok(mut event) => {
-                    event["state"] = json!("done");
-                    (self.progress)(event)?;
-                    last = "done".into();
-                    done.push(what);
+            // SAFETY: only compared, to notice a new dialog or page window.
+            let front = || unsafe { GetForegroundWindow() } as usize;
+            let before = (front(), name);
+            let mut going = self.carry(turn, first, &mut trail)?;
+            for (intent, i, own) in ahead {
+                self.pause(turn, 40)?;
+                // Each step checks its control again. A new window or title ends the row.
+                let same = self
+                    .here()
+                    .is_ok_and(|p| (front(), title(p.window())) == before);
+                if !going || !same || self.session.waiting() {
+                    break;
                 }
-                // Moving the mouse during a countdown hands control back completely.
-                Err(reason @ ("stopped" | "cancelled" | "takeover" | "expired")) => {
-                    return Err(reason);
-                }
-                Err("steered") => last = "the user spoke before this step ran".into(),
-                Err(reason) => {
-                    last = format!("{what} failed: {reason}");
-                    done.push(what);
-                }
+                going = self.carry(turn, (intent, Some(items[i].clone()), own), &mut trail)?;
             }
             self.settle(turn)?;
         }
@@ -1824,7 +1907,7 @@ impl Worker<'_> {
             // Background talk must not end the routine. Research clears this flag.
             self.session.reading(true)?;
             let start = Instant::now();
-            let mut what = loop {
+            let what = loop {
                 match self.perform(turn, step.clone(), None) {
                     // The window or page may still be loading.
                     Err("notfound" | "nofield" | "changed" | "covered")
@@ -1835,8 +1918,7 @@ impl Worker<'_> {
                     other => break other?,
                 }
             };
-            what["state"] = json!("done");
-            (self.progress)(what)?;
+            self.finished(what)?;
             self.settle(turn)?;
         }
         Ok(json!({"action":"routine","label":routine.name}))
@@ -1875,6 +1957,7 @@ impl Worker<'_> {
             return Err("unknown");
         };
         (self.progress)(json!({"state":"thinking"}))?;
+        let looking = Instant::now();
         self.follow()?;
         let (app, mut items) = match self.here() {
             Ok(place) => (
@@ -1885,12 +1968,16 @@ impl Worker<'_> {
         };
         let scene = describe(&items);
         let image = self.see(turn, false)?;
+        self.count(|t| t.look += looking.elapsed().as_millis() as u64);
         let data = json!({"sentence":heard,"earlier":self.talk,"app":app,"controls":scene,"screenshot":self.screenshot()});
         let ask = |data: Value| {
-            let answer =
-                brain.understand(data, image.as_deref(), &|| self.session.current(turn))?;
+            let start = Instant::now();
+            let answer = brain.understand(data, image.as_deref(), &|| self.session.current(turn));
+            self.count(|t| t.model += start.elapsed().as_millis() as u64);
+            let answer = answer?;
             self.session.current(turn)?;
-            spoken::choice(&answer, heard, &scene, self.sight.as_ref())
+            let choice = spoken::choice(&answer, heard, &scene, self.sight.as_ref())?;
+            Ok((choice, answer["more"] == true))
         };
         let mut found = ask(data.clone());
         // One more try, now knowing what was wrong. Nothing has happened yet.
@@ -1904,9 +1991,10 @@ impl Worker<'_> {
         }
         // The task loop can look again and take another way.
         if matches!(found, Err("invalid" | "notfound" | "covered" | "unsaid")) {
-            found = Ok(Choice::Act(Intent::Task(heard.to_owned()), None));
+            found = Ok((Choice::Act(Intent::Task(heard.to_owned()), None), false));
         }
-        match found? {
+        let (choice, more) = found?;
+        match choice {
             Choice::Say(text) => {
                 self.talk.push(format!("User: {heard}"));
                 self.talk.push(format!("Assistant: {text}"));
@@ -1922,6 +2010,10 @@ impl Worker<'_> {
                     intent,
                     Intent::Task(_) | Intent::Research(_) | Intent::Explain { .. }
                 );
+                // The first of several steps is known, so the task starts with it.
+                if more && !whole && !matches!(intent, Intent::Show(_)) {
+                    return self.task(turn, heard, Some((intent, item))).map(Some);
+                }
                 // The chosen control belongs to the window that was described.
                 match self.perform_here(turn, intent, item) {
                     Err(reason) if !whole && lost(reason) => self
@@ -1994,6 +2086,7 @@ pub(in crate::control) fn converse(
         done: None,
         blocked: "closed",
         composed: false,
+        spent: std::cell::Cell::default(),
         #[cfg(test)]
         script: std::cell::RefCell::default(),
     };
@@ -2017,11 +2110,9 @@ fn serve(worker: &mut Worker<'_>, memory: &Mutex<Option<Place>>) -> Result<()> {
             return Ok(());
         };
         let Some((text, turn)) = heard else { continue };
+        worker.spent.take();
         match worker.sentence(turn, &text) {
-            Ok(Some(mut what)) => {
-                what["state"] = json!("done");
-                (worker.progress)(what)?;
-            }
+            Ok(Some(what)) => worker.finished(what)?,
             Ok(None) => {}
             Err("stopped") => return Ok(()),
             // The next sentence is already waiting.
@@ -2056,6 +2147,7 @@ pub(super) fn test_worker<'a>(
         done: None,
         blocked: "closed",
         composed: false,
+        spent: std::cell::Cell::default(),
         #[cfg(test)]
         script: std::cell::RefCell::default(),
     }
@@ -2064,10 +2156,7 @@ pub(super) fn test_worker<'a>(
 pub(super) fn test_turn(worker: &mut Worker<'_>) {
     let (text, turn) = worker.session.next(Duration::ZERO).unwrap().unwrap();
     let event = match worker.sentence(turn, &text) {
-        Ok(Some(mut what)) => {
-            what["state"] = json!("done");
-            what
-        }
+        Ok(Some(what)) => return worker.finished(what).unwrap(),
         Ok(None) => return,
         Err(reason) => json!({"state":"failed","reason":reason}),
     };
@@ -2119,6 +2208,23 @@ pub(super) fn test_reading(client: IUIAutomation2) {
         assert!(start.elapsed() < Duration::from_secs(15), "no page button");
         thread::sleep(Duration::from_millis(200));
     };
+    // Where the time of one step goes, apart from the model.
+    let time = |what: &str, work: &dyn Fn() -> bool| {
+        let start = Instant::now();
+        let fine = work();
+        eprintln!("{what}: {:?} {fine}", start.elapsed());
+    };
+    for _ in 0..2 {
+        time("80 controls of a page", &|| {
+            controls(&worker.client, place, 80).is_ok()
+        });
+        time("picture of the window", &|| {
+            look::look(&worker.client, place).is_ok_and(|s| s.picture().is_ok())
+        });
+        time("place for a note", &|| {
+            look::calm(place, (340, 140), Vec::new()).is_some()
+        });
+    }
     let around = worker.question(place, Some(&yes.element));
     assert!(around.contains("silmek istiyor musun"), "{around}");
     super::research::test_follow(&worker, turn);
